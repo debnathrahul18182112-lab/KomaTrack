@@ -1,0 +1,3473 @@
+GOOGLE AI STUDIO COMPLETE HANDOFF — KomaTrack (Manga, Manhwa & Manhua Library Tracker)
+
+INSTRUCTIONS FOR GOOGLE AI STUDIO:
+Create every file below at its exact relative path without omitting or shortening any code.
+Includes:
+- Mobile-first dark UI (React 18 + TypeScript + Tailwind CSS + Vite + PWA + Capacitor)
+- 1-tap Paste CSV & Upload CSV modal for comix.to exports (title, chapter, folder, url_mal, url_al, url_mu)
+- 2-tier free auto-categorizer: AniList GraphQL batching (50 IDs/request: JP=Manga, KR=Manhwa, CN/TW=Manhua) + Jikan v4 fallback + manual override
+- Offline-first IndexedDB storage + Workbox cover caching + Private GitHub Gist online cloud sync
+- Built-in In-App GitHub Releases Auto-Updater (checks latest release on launch, shows Update banner & changelog, 1-tap APK download)
+- GitHub Actions workflows for GitHub Pages + Persistent Release-Signed Android APK & GitHub Release publishing on v* tags
+
+================================================================================
+
+=== FILE: .gitignore ===
+node_modules/
+dist/
+android/
+.DS_Store
+*.local
+=== END FILE: .gitignore ===
+
+=== FILE: README.md ===
+# KomaTrack — Manga, Manhwa & Manhua Library Tracker
+
+Mobile-first, offline-capable PWA & Android APK for tracking your `comix.to` reading list with automatic **Manga / Manhwa / Manhua** categorization and **GitHub Private Gist** online sync.
+
+## Features
+- **Paste or Upload `comix.to` CSV**: Supports `title, chapter, folder, url_mal, url_al, url_mu` via file upload or 1-tap clipboard paste right inside the Android APK.
+- **2-Tier Free Auto-Categorizer (No API Keys)**:
+  1. **AniList GraphQL API** (`https://graphql.anilist.co`): Batches up to 50 IDs per request (`JP` = Manga, `KR` = Manhwa, `CN`/`TW` = Manhua) and fetches covers, genres, and total chapters.
+  2. **Jikan REST API v4** (`https://api.jikan.moe/v4`): Rate-limited fallback by MAL ID or title search for entries without AniList URLs.
+  3. **Manual Override**: Tap any category badge to override (`Manga`, `Manhwa`, `Manhua`, `Unknown`) — preserved across future imports.
+- **Offline-First + Online Cloud Sync**: Saves locally in IndexedDB (with Workbox cover image caching) and optionally auto-syncs to a **Private GitHub Gist** so your GitHub Pages web app and Android APK stay in sync.
+- **Dual Filter UI**: Category chips (`All`, `Manga`, `Manhwa`, `Manhua`) + Folder tabs (`All`, `Reading`, `Plan to Read`, `Completed`, `On-Hold`), instant search, sorting, `+1`/`-1` chapter controls, and 1-tap `AL` / `MAL` / `MU` link buttons.
+
+## Quick Start (GitHub Pages + Android APK)
+1. Create a new GitHub repository and push all files from this folder to `main`.
+2. **Enable GitHub Pages**: Go to **Settings → Pages → Source → GitHub Actions**. The `Deploy PWA to GitHub Pages` workflow deploys your live URL automatically.
+3. **Download Your Android APK**: Open the **Actions** tab → **Build Android APK (Capacitor)** → download the `KomaTrack-Android-APK` artifact and install `app-debug.apk` on your phone.
+4. **Enable Online Sync (Optional)**: In the app, tap the **Cloud** icon → paste a classic GitHub Personal Access Token with only the `gist` scope → tap **Push to Cloud** (auto-creates a private Gist). Paste the same token + Gist ID in your browser or APK to stay synced everywhere.
+
+## Local Development
+```bash
+npm install
+npm run dev
+```
+=== END FILE: README.md ===
+
+=== FILE: capacitor.config.ts ===
+import type { CapacitorConfig } from '@capacitor/cli';
+
+const config: CapacitorConfig = {
+  appId: 'com.komatrack.library',
+  appName: 'KomaTrack',
+  webDir: 'dist',
+  server: {
+    androidScheme: 'https',
+  },
+  android: {
+    backgroundColor: '#09090b',
+  },
+};
+
+export default config;
+=== END FILE: capacitor.config.ts ===
+
+=== FILE: index.html ===
+&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot; class=&quot;dark&quot;&gt;
+  &lt;head&gt;
+    &lt;meta charset=&quot;UTF-8&quot; /&gt;
+    &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1.0, viewport-fit=cover&quot; /&gt;
+    &lt;meta name=&quot;theme-color&quot; content=&quot;#09090b&quot; /&gt;
+    &lt;meta name=&quot;apple-mobile-web-app-capable&quot; content=&quot;yes&quot; /&gt;
+    &lt;meta name=&quot;apple-mobile-web-app-status-bar-style&quot; content=&quot;black-translucent&quot; /&gt;
+    &lt;link rel=&quot;icon&quot; type=&quot;image/svg+xml&quot; href=&quot;./icons/icon-192.svg&quot; /&gt;
+    &lt;title&gt;KomaTrack — Manga, Manhwa &amp; Manhua Library&lt;/title&gt;
+  &lt;/head&gt;
+  &lt;body class=&quot;bg-surface-950 text-zinc-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200&quot;&gt;
+    &lt;div id=&quot;root&quot;&gt;&lt;/div&gt;
+    &lt;script type=&quot;module&quot; src=&quot;/src/main.tsx&quot;&gt;&lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;
+=== END FILE: index.html ===
+
+=== FILE: package.json ===
+{
+  "name": "manga-library-tracker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "cap:sync": "npm run build && npx cap sync android"
+  },
+  "dependencies": {
+    "lucide-react": "^0.460.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.15",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vite-plugin-pwa": "^0.21.0"
+  }
+}
+=== END FILE: package.json ===
+
+=== FILE: postcss.config.js ===
+export default {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+};
+=== END FILE: postcss.config.js ===
+
+=== FILE: tailwind.config.js ===
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        surface: {
+          950: '#09090b',
+          900: '#111115',
+          800: '#18181e',
+          700: '#23232c',
+        },
+      },
+    },
+  },
+  plugins: [],
+};
+=== END FILE: tailwind.config.js ===
+
+=== FILE: tsconfig.json ===
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src"]
+}
+=== END FILE: tsconfig.json ===
+
+=== FILE: vite.config.ts ===
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+
+// Automatically adapts base path for GitHub Pages (set VITE_BASE_PATH=/repo-name/ in CI)
+// while defaulting to './' so Capacitor Android APK and local previews work cleanly.
+const base = process.env.VITE_BASE_PATH || './';
+
+export default defineConfig({
+  base,
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['icons/icon-192.svg', 'icons/icon-512.svg', 'sample-manga-list.csv'],
+      manifest: {
+        name: 'KomaTrack — Manga, Manhwa & Manhua Library',
+        short_name: 'KomaTrack',
+        description: 'Offline-first Manga, Manhwa & Manhua library tracker with AniList & Jikan auto-categorization.',
+        theme_color: '#09090b',
+        background_color: '#09090b',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '.',
+        icons: [
+          {
+            src: 'icons/icon-192.svg',
+            sizes: '192x192',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
+          },
+          {
+            src: 'icons/icon-512.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        runtimeCaching: [
+          {
+            // Cache AniList & MAL cover art locally for offline reading lists
+            urlPattern: /^https:\/\/(s4\.anilist\.co|cdn\.myanimelist\.net)\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'manga-covers-cache',
+              expiration: {
+                maxEntries: 500,
+                maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
+      },
+    }),
+  ],
+});
+=== END FILE: vite.config.ts ===
+
+=== FILE: .github/workflows/build-android-apk.yml ===
+name: Build & Release Android APK (Capacitor + Persistent Signing)
+
+on:
+  push:
+    branches: ['main']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17 (for Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web bundle (relative base path for APK)
+        env:
+          VITE_BASE_PATH: ./
+        run: npm run build
+
+      - name: Initialize & sync Capacitor Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure Persistent Release Signing (if KEYSTORE_BASE64 is set)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+            cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KEYSTORE_PATH"))
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed Release APK (In-Place Updatable)
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: android
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/android/app/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Build Debug APK (Fallback when no keystore secret is set)
+        if: steps.signing.outputs.signed != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Locate Built APK
+        id: apk
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          else
+            APK_PATH=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          fi
+          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KomaTrack-Android-APK
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release on Tag Push (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.apk.outputs.path }}
+          generate_release_notes: true
+=== END FILE: .github/workflows/build-android-apk.yml ===
+
+=== FILE: .github/workflows/deploy-pages.yml ===
+name: Deploy PWA to GitHub Pages
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build PWA for GitHub Pages
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+=== END FILE: .github/workflows/deploy-pages.yml ===
+
+=== FILE: public/sample-manga-list.csv ===
+title,chapter,folder,url_mal,url_al,url_mu
+Solo Leveling,179,Completed,https://myanimelist.net/manga/121496,https://anilist.co/manga/105398,https://www.mangaupdates.com/series/151349
+One Piece,1132,Reading,https://www.google.com/search?q=https://myanimelist.net/manga/13,https://anilist.co/manga/30013,https://www.mangaupdates.com/series/33
+Tales of Demons and Gods,470,Reading,https://www.google.com/search?q=https://myanimelist.net/manga/98361,https://anilist.co/manga/86707,https://www.mangaupdates.com/series/125072
+Omniscient Reader's Viewpoint,230,Reading,https://www.google.com/search?q=https://myanimelist.net/manga/132214,https://anilist.co/manga/119257,https://www.mangaupdates.com/series/167681
+Frieren: Beyond Journey's End,135,On-Hold,https://www.google.com/search?q=https://myanimelist.net/manga/126287,https://anilist.co/manga/118586,https://www.mangaupdates.com/series/165944
+Vagabond,0,Plan to Read,https://www.google.com/search?q=https://myanimelist.net/manga/656,,https://www.mangaupdates.com/series/387
+=== END FILE: public/sample-manga-list.csv ===
+
+=== FILE: public/icons/icon-192.svg ===
+&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 192 192&quot; width=&quot;192&quot; height=&quot;192&quot;&gt;
+  &lt;defs&gt;
+    &lt;linearGradient id=&quot;bg&quot; x1=&quot;0%&quot; y1=&quot;0%&quot; x2=&quot;100%&quot; y2=&quot;100%&quot;&gt;
+      &lt;stop offset=&quot;0%&quot; stop-color=&quot;#18181f&quot;/&gt;
+      &lt;stop offset=&quot;100%&quot; stop-color=&quot;#09090b&quot;/&gt;
+    &lt;/linearGradient&gt;
+    &lt;linearGradient id=&quot;accent&quot; x1=&quot;0%&quot; y1=&quot;0%&quot; x2=&quot;100%&quot; y2=&quot;100%&quot;&gt;
+      &lt;stop offset=&quot;0%&quot; stop-color=&quot;#6366f1&quot;/&gt;
+      &lt;stop offset=&quot;100%&quot; stop-color=&quot;#ec4899&quot;/&gt;
+    &lt;/linearGradient&gt;
+  &lt;/defs&gt;
+  &lt;rect width=&quot;192&quot; height=&quot;192&quot; rx=&quot;42&quot; fill=&quot;url(#bg)&quot;/&gt;
+  &lt;rect x=&quot;34&quot; y=&quot;34&quot; width=&quot;54&quot; height=&quot;72&quot; rx=&quot;10&quot; fill=&quot;url(#accent)&quot;/&gt;
+  &lt;rect x=&quot;104&quot; y=&quot;34&quot; width=&quot;54&quot; height=&quot;44&quot; rx=&quot;10&quot; fill=&quot;#272732&quot; stroke=&quot;#6366f1&quot; stroke-width=&quot;4&quot;/&gt;
+  &lt;rect x=&quot;34&quot; y=&quot;122&quot; width=&quot;54&quot; height=&quot;36&quot; rx=&quot;10&quot; fill=&quot;#272732&quot; stroke=&quot;#38bdf8&quot; stroke-width=&quot;4&quot;/&gt;
+  &lt;rect x=&quot;104&quot; y=&quot;94&quot; width=&quot;54&quot; height=&quot;64&quot; rx=&quot;10&quot; fill=&quot;#272732&quot; stroke=&quot;#f59e0b&quot; stroke-width=&quot;4&quot;/&gt;
+&lt;/svg&gt;
+=== END FILE: public/icons/icon-192.svg ===
+
+=== FILE: public/icons/icon-512.svg ===
+&lt;svg xmlns=&quot;http://www.w3.org/2000/svg&quot; viewBox=&quot;0 0 512 512&quot; width=&quot;512&quot; height=&quot;512&quot;&gt;
+  &lt;defs&gt;
+    &lt;linearGradient id=&quot;bg&quot; x1=&quot;0%&quot; y1=&quot;0%&quot; x2=&quot;100%&quot; y2=&quot;100%&quot;&gt;
+      &lt;stop offset=&quot;0%&quot; stop-color=&quot;#18181f&quot;/&gt;
+      &lt;stop offset=&quot;100%&quot; stop-color=&quot;#09090b&quot;/&gt;
+    &lt;/linearGradient&gt;
+    &lt;linearGradient id=&quot;accent&quot; x1=&quot;0%&quot; y1=&quot;0%&quot; x2=&quot;100%&quot; y2=&quot;100%&quot;&gt;
+      &lt;stop offset=&quot;0%&quot; stop-color=&quot;#6366f1&quot;/&gt;
+      &lt;stop offset=&quot;100%&quot; stop-color=&quot;#ec4899&quot;/&gt;
+    &lt;/linearGradient&gt;
+  &lt;/defs&gt;
+  &lt;rect width=&quot;512&quot; height=&quot;512&quot; rx=&quot;112&quot; fill=&quot;url(#bg)&quot;/&gt;
+  &lt;rect x=&quot;90&quot; y=&quot;90&quot; width=&quot;144&quot; height=&quot;192&quot; rx=&quot;26&quot; fill=&quot;url(#accent)&quot;/&gt;
+  &lt;rect x=&quot;278&quot; y=&quot;90&quot; width=&quot;144&quot; height=&quot;118&quot; rx=&quot;26&quot; fill=&quot;#272732&quot; stroke=&quot;#6366f1&quot; stroke-width=&quot;10&quot;/&gt;
+  &lt;rect x=&quot;90&quot; y=&quot;326&quot; width=&quot;144&quot; height=&quot;96&quot; rx=&quot;26&quot; fill=&quot;#272732&quot; stroke=&quot;#38bdf8&quot; stroke-width=&quot;10&quot;/&gt;
+  &lt;rect x=&quot;278&quot; y=&quot;252&quot; width=&quot;144&quot; height=&quot;170&quot; rx=&quot;26&quot; fill=&quot;#272732&quot; stroke=&quot;#f59e0b&quot; stroke-width=&quot;10&quot;/&gt;
+&lt;/svg&gt;
+=== END FILE: public/icons/icon-512.svg ===
+
+=== FILE: src/App.tsx ===
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  deleteItemById,
+  loadAllItems,
+  saveAllItems,
+  upsertItem,
+} from './db/storage';
+import {
+  mergeCsvRowsWithLibrary,
+  syncLibraryMetadata,
+} from './services/categorizer';
+import { parseReadingListCsv, triggerCsvDownload } from './services/csv';
+import {
+  GistSyncConfig,
+  isGistConfigured,
+  loadGistConfig,
+  mergeCloudAndLocal,
+  pullLibraryFromGist,
+  pushLibraryToGist,
+  saveGistConfig,
+} from './services/gistSync';
+import {
+  UpdateCheckState,
+  checkGithubUpdate,
+  getSavedGithubRepo,
+} from './services/updater';
+import {
+  FOLDERS,
+  MangaItem,
+  SortOption,
+  SyncProgress,
+} from './types/manga';
+import { Header } from './components/Header';
+import { CategoryFilter, FilterBar, FolderFilter } from './components/FilterBar';
+import { SearchSortBar } from './components/SearchSortBar';
+import { SyncProgressBanner } from './components/SyncProgressBanner';
+import { MangaCard } from './components/MangaCard';
+import { EditModal } from './components/EditModal';
+import { EmptyState } from './components/EmptyState';
+import { PasteImportModal } from './components/PasteImportModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
+import { UpdateModal } from './components/UpdateModal';
+
+const INITIAL_SYNC: SyncProgress = {
+  active: false,
+  phase: 'idle',
+  completed: 0,
+  total: 0,
+  message: '',
+  matchedAniList: 0,
+  matchedJikan: 0,
+  unresolved: 0,
+};
+
+export default function App() {
+  const [items, setItems] = useState<MangaItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  const [selectedCategory, setSelectedCategory] = useState&lt;CategoryFilter&gt;('All');
+  const [selectedFolder, setSelectedFolder] = useState&lt;FolderFilter&gt;('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState&lt;SortOption&gt;('updated_desc');
+
+  const [syncProgress, setSyncProgress] = useState&lt;SyncProgress&gt;(INITIAL_SYNC);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [editingItem, setEditingItem] = useState<MangaItem | null | undefined>(
+    undefined
+  );
+
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showCloudModal, setShowCloudModal] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [updateState, setUpdateState] = useState&lt;UpdateCheckState&gt;({ status: 'idle' });
+
+  const [gistConfig, setGistConfig] = useState&lt;GistSyncConfig&gt;(() => loadGistConfig());
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const autoPushTimerRef = useRef<number | null>(null);
+
+  const scheduleAutoPush = useCallback(
+    (latestItems: MangaItem[], cfg: GistSyncConfig) => {
+      if (!cfg.autoSync || !isGistConfigured(cfg) || !navigator.onLine) return;
+      if (autoPushTimerRef.current) {
+        window.clearTimeout(autoPushTimerRef.current);
+      }
+      autoPushTimerRef.current = window.setTimeout(async () => {
+        try {
+          const { gistId, syncedAt } = await pushLibraryToGist(cfg, latestItems);
+          setGistConfig((prev) => ({ ...prev, gistId, lastSyncedAt: syncedAt }));
+        } catch {
+          // Silent background retry on next edit or manual push
+        }
+      }, 1500);
+    },
+    []
+  );
+
+  const handleCheckUpdate = useCallback(async (repo?: string) => {
+    setUpdateState({ status: 'checking' });
+    const result = await checkGithubUpdate(repo);
+    setUpdateState(result);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadAllItems().then(async (loaded) => {
+      if (!active) return;
+      setItems(loaded);
+      setHydrated(true);
+
+      // Silent GitHub Releases update check on app launch (if repo is configured)
+      const savedRepo = getSavedGithubRepo();
+      if (navigator.onLine && savedRepo && !savedRepo.includes('<')) {
+        const res = await checkGithubUpdate(savedRepo);
+        if (active && res.status === 'available') {
+          setUpdateState(res);
+        }
+      }
+
+      // Auto-pull and merge from GitHub Gist on startup when online & configured
+      const cfg = loadGistConfig();
+      if (cfg.autoSync && cfg.token && cfg.gistId && navigator.onLine) {
+        try {
+          const { items: remote, syncedAt } = await pullLibraryFromGist(cfg);
+          if (!active) return;
+          const merged = mergeCloudAndLocal(loaded, remote);
+          setItems(merged);
+          await saveAllItems(merged);
+          setGistConfig((prev) => ({ ...prev, lastSyncedAt: syncedAt }));
+        } catch {
+          // Stay seamlessly on local IndexedDB data
+        }
+      }
+    });
+
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      active = false;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const runSync = async (
+    listToSync: MangaItem[],
+    onlyUnknownOrMissingCover: boolean
+  ) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const updated = await syncLibraryMetadata(listToSync, {
+      onlyUnknownOrMissingCover,
+      signal: controller.signal,
+      onProgress: (p) => setSyncProgress(p),
+      onBatchUpdate: (snapshot) => {
+        setItems(snapshot);
+        void saveAllItems(snapshot);
+      },
+    });
+
+    setItems(updated);
+    await saveAllItems(updated);
+    scheduleAutoPush(updated, gistConfig);
+  };
+
+  const handleImportCsvText = async (csvText: string) => {
+    setErrorMsg(null);
+    try {
+      setSyncProgress({
+        ...INITIAL_SYNC,
+        active: true,
+        phase: 'parsing',
+        message: 'Parsing CSV rows...',
+      });
+      const rows = parseReadingListCsv(csvText);
+      if (rows.length === 0) {
+        setSyncProgress(INITIAL_SYNC);
+        setErrorMsg('No valid rows found in the CSV text.');
+        return;
+      }
+
+      const merged = mergeCsvRowsWithLibrary(rows, items);
+      setItems(merged);
+      await saveAllItems(merged);
+      scheduleAutoPush(merged, gistConfig);
+
+      if (navigator.onLine) {
+        await runSync(merged, true);
+      } else {
+        setSyncProgress({
+          ...INITIAL_SYNC,
+          phase: 'done',
+          completed: merged.length,
+          total: merged.length,
+          message: `Saved ${rows.length} titles offline. Tap Sync when online to auto-categorize.`,
+        });
+      }
+    } catch (err) {
+      setSyncProgress(INITIAL_SYNC);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to import CSV.');
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    const text = await file.text();
+    await handleImportCsvText(text);
+  };
+
+  const handleLoadSample = async () => {
+    try {
+      const res = await fetch('./sample-manga-list.csv');
+      const text = await res.text();
+      await handleImportCsvText(text);
+    } catch {
+      setErrorMsg('Could not load sample CSV.');
+    }
+  };
+
+  const handleChapterDelta = (id: string, delta: number) => {
+    setItems((prev) => {
+      const next = prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextVal =
+          delta > 0
+            ? Math.floor(item.chapter) + 1
+            : Math.max(0, Math.ceil(item.chapter) - 1);
+        const updated = { ...item, chapter: nextVal, updatedAt: Date.now() };
+        void upsertItem(updated);
+        return updated;
+      });
+      scheduleAutoPush(next, gistConfig);
+      return next;
+    });
+  };
+
+  const handleSaveModal = async (saved: MangaItem) => {
+    const next = items.some((i) => i.id === saved.id)
+      ? items.map((i) => (i.id === saved.id ? saved : i))
+      : [saved, ...items];
+    setItems(next);
+    await upsertItem(saved);
+    scheduleAutoPush(next, gistConfig);
+    setEditingItem(undefined);
+  };
+
+  const handleDeleteModal = async (id: string) => {
+    const next = items.filter((i) => i.id !== id);
+    setItems(next);
+    await deleteItemById(id);
+    scheduleAutoPush(next, gistConfig);
+    setEditingItem(undefined);
+  };
+
+  const handleCloudPush = async (cfg: GistSyncConfig) => {
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      saveGistConfig(cfg);
+      const { gistId, syncedAt } = await pushLibraryToGist(cfg, items);
+      const nextCfg = { ...cfg, gistId, lastSyncedAt: syncedAt };
+      setGistConfig(nextCfg);
+      setCloudStatus(`Uploaded ${items.length} titles to Private Gist (${gistId.slice(0, 8)}...).`);
+    } catch (err) {
+      setCloudStatus(err instanceof Error ? err.message : 'Cloud push failed.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleCloudPull = async (cfg: GistSyncConfig) => {
+    setCloudBusy(true);
+    setCloudStatus(null);
+    try {
+      saveGistConfig(cfg);
+      const { items: remote, syncedAt } = await pullLibraryFromGist(cfg);
+      const merged = mergeCloudAndLocal(items, remote);
+      setItems(merged);
+      await saveAllItems(merged);
+      setGistConfig({ ...cfg, lastSyncedAt: syncedAt });
+      setCloudStatus(`Pulled & merged ${merged.length} total titles from GitHub Gist.`);
+    } catch (err) {
+      setCloudStatus(err instanceof Error ? err.message : 'Cloud pull failed.');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const categoryCounts = useMemo(() => {
+    const scoped =
+      selectedFolder === 'All'
+        ? items
+        : items.filter((i) => i.folder === selectedFolder);
+
+    return {
+      All: scoped.length,
+      Manga: scoped.filter((i) => i.category === 'Manga').length,
+      Manhwa: scoped.filter((i) => i.category === 'Manhwa').length,
+      Manhua: scoped.filter((i) => i.category === 'Manhua').length,
+      Unknown: scoped.filter((i) => i.category === 'Unknown').length,
+    };
+  }, [items, selectedFolder]);
+
+  const folderCounts = useMemo(() => {
+    const scoped =
+      selectedCategory === 'All'
+        ? items
+        : items.filter((i) => i.category === selectedCategory);
+
+    const counts: Record<FolderFilter, number> = {
+      All: scoped.length,
+      Reading: 0,
+      'Plan to Read': 0,
+      Completed: 0,
+      'On-Hold': 0,
+    };
+    for (const f of FOLDERS) {
+      counts[f] = scoped.filter((i) => i.folder === f).length;
+    }
+    return counts;
+  }, [items, selectedCategory]);
+
+  const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const filtered = items.filter((item) => {
+      if (selectedCategory !== 'All' && item.category !== selectedCategory) {
+        return false;
+      }
+      if (selectedFolder !== 'All' && item.folder !== selectedFolder) {
+        return false;
+      }
+      if (q) {
+        const matchTitle = item.title.toLowerCase().includes(q);
+        const matchGenre = item.genres.some((g) => g.toLowerCase().includes(q));
+        if (!matchTitle && !matchGenre) return false;
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case 'title_asc':
+          return a.title.localeCompare(b.title);
+        case 'title_desc':
+          return b.title.localeCompare(a.title);
+        case 'chapter_desc':
+          return b.chapter - a.chapter;
+        case 'chapter_asc':
+          return a.chapter - b.chapter;
+        case 'updated_desc':
+        default:
+          return b.updatedAt - a.updatedAt;
+      }
+    });
+  }, [items, selectedCategory, selectedFolder, searchQuery, sortBy]);
+
+  return (
+    &lt;div className=&quot;min-h-screen bg-surface-950 text-zinc-100 safe-pb&quot;&gt;
+      <Header
+        totalCount={items.length}
+        isSyncing={syncProgress.active}
+        isOnline={isOnline}
+        cloudConnected={isGistConfigured(gistConfig)}
+        hasAppUpdate={updateState.status === 'available'}
+        onOpenImportModal={() => setShowImportModal(true)}
+        onOpenCloudModal={() => {
+          setCloudStatus(null);
+          setShowCloudModal(true);
+        }}
+        onOpenUpdateModal={() => setShowUpdateModal(true)}
+        onExportCsv={() => triggerCsvDownload(items)}
+        onResyncUnknowns={() => void runSync(items, true)}
+        onAddNew={() => setEditingItem(null)}
+      />
+
+      <main className="mx-auto max-w-4xl space-y-3.5 px-3 pt-3.5 sm:px-4">
+        {updateState.status === 'available' && (
+          <button
+            type="button"
+            onClick={() => setShowUpdateModal(true)}
+            className="flex w-full items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-left text-xs text-emerald-200 transition hover:bg-emerald-500/15"
+          >
+            <span>
+              <strong>Update v{updateState.release.version}</strong> is available! Tap to install over current app.
+            </span>
+            <span className="shrink-0 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-zinc-950">
+              Update
+            </span>
+          </button>
+        )}
+
+        {errorMsg && (
+          <div className="flex items-center justify-between rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="font-semibold underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <SyncProgressBanner
+          progress={syncProgress}
+          onCancel={() => abortRef.current?.abort()}
+          onDismiss={() => setSyncProgress(INITIAL_SYNC)}
+        />
+
+        {!hydrated ? (
+          <div className="py-16 text-center text-xs text-zinc-500">
+            Loading local library...
+          </div>
+        ) : items.length === 0 ? (
+          <EmptyState
+            onOpenImportModal={() => setShowImportModal(true)}
+            onLoadSample={handleLoadSample}
+          />
+        ) : (
+          <>
+            <FilterBar
+              selectedCategory={selectedCategory}
+              onSelectCategory={setSelectedCategory}
+              categoryCounts={categoryCounts}
+              selectedFolder={selectedFolder}
+              onSelectFolder={setSelectedFolder}
+              folderCounts={folderCounts}
+            />
+
+            <SearchSortBar
+              query={searchQuery}
+              onQueryChange={setSearchQuery}
+              sortBy={sortBy}
+              onSortChange={setSortBy}
+            />
+
+            {visibleItems.length === 0 ? (
+              <div className="rounded-2xl border border-zinc-800/80 bg-surface-900/50 py-12 text-center text-xs text-zinc-500">
+                No titles match the current filter or search.
+              </div>
+            ) : (
+              <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {visibleItems.map((item) => (
+                  <MangaCard
+                    key={item.id}
+                    item={item}
+                    onChapterDelta={handleChapterDelta}
+                    onEdit={(entry) => setEditingItem(entry)}
+                  />
+                ))}
+              </section>
+            )}
+          </>
+        )}
+      </main>
+
+      {showImportModal && (
+        <PasteImportModal
+          onClose={() => setShowImportModal(false)}
+          onImportText={(txt) => void handleImportCsvText(txt)}
+          onImportFile={(file) => void handleImportFile(file)}
+        />
+      )}
+
+      {showCloudModal && (
+        <CloudSyncModal
+          config={gistConfig}
+          busy={cloudBusy}
+          statusMessage={cloudStatus}
+          onClose={() => setShowCloudModal(false)}
+          onSaveConfig={(next) => {
+            saveGistConfig(next);
+            setGistConfig(next);
+            setCloudStatus('Settings saved locally.');
+          }}
+          onPushNow={(cfg) => void handleCloudPush(cfg)}
+          onPullNow={(cfg) => void handleCloudPull(cfg)}
+        />
+      )}
+
+      {showUpdateModal && (
+        <UpdateModal
+          updateState={updateState}
+          onCheckNow={(repo) => void handleCheckUpdate(repo)}
+          onClose={() => setShowUpdateModal(false)}
+        />
+      )}
+
+      {editingItem !== undefined && (
+        <EditModal
+          item={editingItem}
+          onClose={() => setEditingItem(undefined)}
+          onSave={handleSaveModal}
+          onDelete={handleDeleteModal}
+        />
+      )}
+    </div>
+  );
+}
+=== END FILE: src/App.tsx ===
+
+=== FILE: src/index.css ===
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #09090b;
+    color: #f4f4f5;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-pb {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+=== END FILE: src/index.css ===
+
+=== FILE: src/main.tsx ===
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import './index.css';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    &lt;App /&gt;
+  </React.StrictMode>
+);
+=== END FILE: src/main.tsx ===
+
+=== FILE: src/vite-env.d.ts ===
+/// &lt;reference types=&quot;vite/client&quot; /&gt;
+/// &lt;reference types=&quot;vite-plugin-pwa/client&quot; /&gt;
+=== END FILE: src/vite-env.d.ts ===
+
+=== FILE: src/components/CloudSyncModal.tsx ===
+import React, { useState } from 'react';
+import { Cloud, CloudDownload, CloudUpload, Check, X } from 'lucide-react';
+import { GistSyncConfig } from '../services/gistSync';
+
+interface CloudSyncModalProps {
+  config: GistSyncConfig;
+  busy: boolean;
+  statusMessage: string | null;
+  onClose: () => void;
+  onSaveConfig: (next: GistSyncConfig) => void;
+  onPushNow: (cfg: GistSyncConfig) => void;
+  onPullNow: (cfg: GistSyncConfig) => void;
+}
+
+export const CloudSyncModal: React.FC&lt;CloudSyncModalProps&gt; = ({
+  config,
+  busy,
+  statusMessage,
+  onClose,
+  onSaveConfig,
+  onPushNow,
+  onPullNow,
+}) => {
+  const [token, setToken] = useState(config.token);
+  const [gistId, setGistId] = useState(config.gistId);
+  const [autoSync, setAutoSync] = useState(config.autoSync);
+
+  const currentDraft: GistSyncConfig = {
+    token: token.trim(),
+    gistId: gistId.trim(),
+    autoSync,
+    lastSyncedAt: config.lastSyncedAt,
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveConfig(currentDraft);
+  };
+
+  return (
+    &lt;div
+      className=&quot;fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4&quot;
+      onClick={onClose}
+    &gt;
+      <div
+        className="w-full max-w-md rounded-t-3xl border border-zinc-800 bg-surface-900 p-5 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        &lt;div className=&quot;mb-3 flex items-center justify-between&quot;&gt;
+          &lt;div className=&quot;flex items-center gap-2&quot;&gt;
+            &lt;Cloud className=&quot;h-5 w-5 text-sky-400&quot; /&gt;
+            &lt;h3 className=&quot;text-base font-bold text-zinc-100&quot;&gt;
+              Online Cloud Sync (GitHub Gist)
+            &lt;/h3&gt;
+          &lt;/div&gt;
+          &lt;button
+            type=&quot;button&quot;
+            onClick={onClose}
+            className=&quot;rounded-lg p-1.5 text-zinc-400 hover:bg-surface-800 hover:text-zinc-100&quot;
+          &gt;
+            &lt;X className=&quot;h-4 w-4&quot; /&gt;
+          &lt;/button&gt;
+        &lt;/div&gt;
+
+        <p className="mb-3 text-xs leading-relaxed text-zinc-400">
+          Sync your library online between your Android APK and GitHub Pages using a free private GitHub Gist.
+          Create a classic Personal Access Token with only the <code className="text-zinc-200">gist</code> scope.
+        </p>
+
+        <form onSubmit={handleSave} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              GitHub Personal Access Token (gist scope)
+            </label>
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-sky-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Private Gist ID (leave blank to auto-create on first Push)
+            </label>
+            <input
+              type="text"
+              value={gistId}
+              onChange={(e) => setGistId(e.target.value)}
+              placeholder="Auto-filled after first Push"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-sky-500"
+            />
+          </div>
+
+          <label className="flex items-center justify-between rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2.5 text-xs text-zinc-200">
+            <span>Auto-sync online after paste, import, or edits</span>
+            <input
+              type="checkbox"
+              checked={autoSync}
+              onChange={(e) => setAutoSync(e.target.checked)}
+              className="h-4 w-4 accent-sky-500"
+            />
+          </label>
+
+          {config.lastSyncedAt && (
+            <p className="text-[11px] text-zinc-500">
+              Last synced: {new Date(config.lastSyncedAt).toLocaleString()}
+            </p>
+          )}
+
+          {statusMessage && (
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-300">
+              {statusMessage}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy || !token.trim()}
+              onClick={() => onPushNow(currentDraft)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/15 py-2.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
+            >
+              <CloudUpload className="h-4 w-4" />
+              Push to Cloud
+            </button>
+            <button
+              type="button"
+              disabled={busy || !token.trim() || !gistId.trim()}
+              onClick={() => onPullNow(currentDraft)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
+            >
+              <CloudDownload className="h-4 w-4" />
+              Pull &amp; Merge
+            </button>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-surface-800"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Save Settings
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/CloudSyncModal.tsx ===
+
+=== FILE: src/components/EditModal.tsx ===
+import React, { useState } from 'react';
+import { Trash2, X } from 'lucide-react';
+import {
+  CATEGORIES,
+  FOLDERS,
+  FolderType,
+  MangaItem,
+  OriginCategory,
+} from '../types/manga';
+import { extractAniListId, extractMalId } from '../services/csv';
+
+interface EditModalProps {
+  item: MangaItem | null; // null = creating a brand new entry
+  onClose: () => void;
+  onSave: (item: MangaItem) => void;
+  onDelete?: (id: string) => void;
+}
+
+export const EditModal: React.FC&lt;EditModalProps&gt; = ({
+  item,
+  onClose,
+  onSave,
+  onDelete,
+}) => {
+  const isNew = !item;
+  const [title, setTitle] = useState(item?.title ?? '');
+  const [chapter, setChapter] = useState(String(item?.chapter ?? 0));
+  const [folder, setFolder] = useState&lt;FolderType&gt;(item?.folder ?? 'Reading');
+  const [category, setCategory] = useState&lt;OriginCategory&gt;(item?.category ?? 'Manga');
+  const [urlAl, setUrlAl] = useState(item?.url_al ?? '');
+  const [urlMal, setUrlMal] = useState(item?.url_mal ?? '');
+  const [urlMu, setUrlMu] = useState(item?.url_mu ?? '');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+
+    const parsedCh = Number.parseFloat(chapter);
+    const safeCh = Number.isFinite(parsedCh) && parsedCh >= 0 ? parsedCh : 0;
+    const categoryChanged = item ? category !== item.category : true;
+
+    const updated: MangaItem = {
+      id: item?.id ?? `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: trimmed,
+      chapter: safeCh,
+      totalChapters: item?.totalChapters ?? null,
+      folder,
+      category,
+      isManualCategory: item ? item.isManualCategory || categoryChanged : true,
+      url_al: urlAl.trim(),
+      url_mal: urlMal.trim(),
+      url_mu: urlMu.trim(),
+      anilistId: extractAniListId(urlAl.trim()),
+      malId: extractMalId(urlMal.trim()),
+      coverUrl: item?.coverUrl ?? '',
+      coverColor: item?.coverColor,
+      genres: item?.genres ?? [],
+      publishingStatus: item?.publishingStatus,
+      countryOfOrigin: item?.countryOfOrigin,
+      syncSource: categoryChanged ? 'manual' : item?.syncSource ?? 'manual',
+      updatedAt: Date.now(),
+    };
+
+    onSave(updated);
+  };
+
+  return (
+    &lt;div
+      className=&quot;fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4&quot;
+      onClick={onClose}
+    &gt;
+      <div
+        className="w-full max-w-md rounded-t-3xl border border-zinc-800 bg-surface-900 p-5 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        &lt;div className=&quot;mb-4 flex items-center justify-between&quot;&gt;
+          &lt;h3 className=&quot;text-base font-bold text-zinc-100&quot;&gt;
+            {isNew ? 'Add Title' : 'Edit Entry & Category'}
+          &lt;/h3&gt;
+          &lt;button
+            type=&quot;button&quot;
+            onClick={onClose}
+            className=&quot;rounded-lg p-1.5 text-zinc-400 hover:bg-surface-800 hover:text-zinc-100&quot;
+          &gt;
+            &lt;X className=&quot;h-4 w-4&quot; /&gt;
+          &lt;/button&gt;
+        &lt;/div&gt;
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">Title</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Solo Leveling"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {/* Manual Category Override Pills */}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+              Origin Category (Manual Override)
+            </label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                    category === cat
+                      ? 'border-indigo-500 bg-indigo-600 text-white'
+                      : 'border-zinc-800 bg-surface-950 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Chapter</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={chapter}
+                onChange={(e) => setChapter(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">Folder</label>
+              <select
+                value={folder}
+                onChange={(e) => setFolder(e.target.value as FolderType)}
+                className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-500"
+              >
+                {FOLDERS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <input
+              type="url"
+              value={urlAl}
+              onChange={(e) => setUrlAl(e.target.value)}
+              placeholder="AniList URL (https://anilist.co/manga/...)"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-indigo-500"
+            />
+            <input
+              type="url"
+              value={urlMal}
+              onChange={(e) => setUrlMal(e.target.value)}
+              placeholder="MyAnimeList URL (https://myanimelist.net/manga/...)"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-indigo-500"
+            />
+            <input
+              type="url"
+              value={urlMu}
+              onChange={(e) => setUrlMu(e.target.value)}
+              placeholder="MangaUpdates URL (https://www.mangaupdates.com/...)"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {!isNew && onDelete ? (
+              <button
+                type="button"
+                onClick={() => onDelete(item.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-xs font-semibold text-red-400 hover:bg-red-500/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-zinc-800 px-4 py-2.5 text-xs font-semibold text-zinc-300 hover:bg-surface-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/EditModal.tsx ===
+
+=== FILE: src/components/EmptyState.tsx ===
+import React from 'react';
+import { ClipboardPaste, FileSpreadsheet, Sparkles } from 'lucide-react';
+
+interface EmptyStateProps {
+  onOpenImportModal: () => void;
+  onLoadSample: () => void;
+}
+
+export const EmptyState: React.FC&lt;EmptyStateProps&gt; = ({
+  onOpenImportModal,
+  onLoadSample,
+}) => {
+  return (
+    &lt;div className=&quot;mx-auto my-10 max-w-md rounded-3xl border border-dashed border-zinc-800 bg-surface-900/70 p-7 text-center&quot;&gt;
+      &lt;div className=&quot;mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400&quot;&gt;
+        &lt;FileSpreadsheet className=&quot;h-7 w-7&quot; /&gt;
+      &lt;/div&gt;
+      &lt;h2 className=&quot;text-lg font-bold text-zinc-100&quot;&gt;
+        Paste or Import Your Reading List
+      &lt;/h2&gt;
+      &lt;p className=&quot;mt-2 text-xs leading-relaxed text-zinc-400&quot;&gt;
+        Paste your &lt;code className=&quot;text-zinc-300&quot;&gt;comix.to&lt;/code&gt; history CSV or pick a &lt;code className=&quot;text-zinc-300&quot;&gt;.csv&lt;/code&gt; file.
+        KomaTrack auto-categorizes every title into Manga, Manhwa, or Manhua via AniList &amp; Jikan, saves offline, and syncs online via GitHub Gist.
+      &lt;/p&gt;
+
+      <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+        <button
+          type="button"
+          onClick={onOpenImportModal}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-500 active:scale-95"
+        >
+          <ClipboardPaste className="h-4 w-4" />
+          Paste / Import CSV
+        </button>
+
+        <button
+          type="button"
+          onClick={onLoadSample}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-surface-800 px-4 py-3 text-sm font-medium text-zinc-200 transition hover:bg-surface-700 active:scale-95"
+        >
+          <Sparkles className="h-4 w-4 text-amber-400" />
+          Try Sample List
+        </button>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/EmptyState.tsx ===
+
+=== FILE: src/components/FilterBar.tsx ===
+import React from 'react';
+import { FOLDERS, FolderType, OriginCategory } from '../types/manga';
+
+export type CategoryFilter = 'All' | OriginCategory;
+export type FolderFilter = 'All' | FolderType;
+
+interface FilterBarProps {
+  selectedCategory: CategoryFilter;
+  onSelectCategory: (cat: CategoryFilter) => void;
+  categoryCounts: Record<CategoryFilter, number>;
+  selectedFolder: FolderFilter;
+  onSelectFolder: (folder: FolderFilter) => void;
+  folderCounts: Record<FolderFilter, number>;
+}
+
+const CHIP_STYLES: Record<CategoryFilter, { active: string; idle: string }> = {
+  All: {
+    active: 'bg-zinc-100 text-zinc-950 border-zinc-100',
+    idle: 'bg-surface-900 text-zinc-300 border-zinc-800 hover:border-zinc-700',
+  },
+  Manga: {
+    active: 'bg-indigo-500 text-white border-indigo-400',
+    idle: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/25 hover:border-indigo-500/50',
+  },
+  Manhwa: {
+    active: 'bg-sky-500 text-zinc-950 border-sky-400',
+    idle: 'bg-sky-500/10 text-sky-300 border-sky-500/25 hover:border-sky-500/50',
+  },
+  Manhua: {
+    active: 'bg-amber-500 text-zinc-950 border-amber-400',
+    idle: 'bg-amber-500/10 text-amber-300 border-amber-500/25 hover:border-amber-500/50',
+  },
+  Unknown: {
+    active: 'bg-zinc-500 text-white border-zinc-400',
+    idle: 'bg-zinc-800/70 text-zinc-400 border-zinc-700 hover:border-zinc-600',
+  },
+};
+
+export const FilterBar: React.FC&lt;FilterBarProps&gt; = ({
+  selectedCategory,
+  onSelectCategory,
+  categoryCounts,
+  selectedFolder,
+  onSelectFolder,
+  folderCounts,
+}) => {
+  const categoryChips: CategoryFilter[] =
+    categoryCounts.Unknown > 0
+      ? ['All', 'Manga', 'Manhwa', 'Manhua', 'Unknown']
+      : ['All', 'Manga', 'Manhwa', 'Manhua'];
+
+  const folderTabs: FolderFilter[] = ['All', ...FOLDERS];
+
+  return (
+    &lt;div className=&quot;space-y-2.5&quot;&gt;
+      {/* Row 1: Origin Category Chips */}
+      &lt;div className=&quot;flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5&quot;&gt;
+        {categoryChips.map((cat) => {
+          const isActive = selectedCategory === cat;
+          const styles = CHIP_STYLES[cat];
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => onSelectCategory(cat)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                isActive ? styles.active : styles.idle
+              }`}
+            >
+              &lt;span&gt;{cat}&lt;/span&gt;
+              <span
+                className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                  isActive ? 'bg-black/20' : 'bg-white/10'
+                }`}
+              >
+                {categoryCounts[cat]}
+              &lt;/span&gt;
+            &lt;/button&gt;
+          );
+        })}
+      &lt;/div&gt;
+
+      {/* Row 2: Folder Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-zinc-800/80 bg-surface-900 p-1">
+        {folderTabs.map((folder) => {
+          const isActive = selectedFolder === folder;
+          return (
+            <button
+              key={folder}
+              type="button"
+              onClick={() => onSelectFolder(folder)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                isActive
+                  ? 'bg-surface-700 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <span>{folder}</span>
+              <span
+                className={`text-[10px] ${
+                  isActive ? 'text-indigo-300 font-semibold' : 'text-zinc-500'
+                }`}
+              >
+                {folderCounts[folder]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/FilterBar.tsx ===
+
+=== FILE: src/components/Header.tsx ===
+import React from 'react';
+import {
+  ArrowDownToLine,
+  BookOpen,
+  ClipboardPaste,
+  Cloud,
+  Download,
+  Plus,
+  RefreshCw,
+} from 'lucide-react';
+
+interface HeaderProps {
+  totalCount: number;
+  isSyncing: boolean;
+  isOnline: boolean;
+  cloudConnected: boolean;
+  hasAppUpdate: boolean;
+  onOpenImportModal: () => void;
+  onOpenCloudModal: () => void;
+  onOpenUpdateModal: () => void;
+  onExportCsv: () => void;
+  onResyncUnknowns: () => void;
+  onAddNew: () => void;
+}
+
+export const Header: React.FC&lt;HeaderProps&gt; = ({
+  totalCount,
+  isSyncing,
+  isOnline,
+  cloudConnected,
+  hasAppUpdate,
+  onOpenImportModal,
+  onOpenCloudModal,
+  onOpenUpdateModal,
+  onExportCsv,
+  onResyncUnknowns,
+  onAddNew,
+}) => {
+  return (
+    &lt;header className=&quot;sticky top-0 z-30 border-b border-zinc-800/80 bg-surface-950/90 backdrop-blur-md&quot;&gt;
+      &lt;div className=&quot;mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-3 sm:px-4&quot;&gt;
+        &lt;div className=&quot;flex items-center gap-2.5 min-w-0&quot;&gt;
+          &lt;div className=&quot;flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-pink-500 text-white shadow-lg shadow-indigo-500/20&quot;&gt;
+            &lt;BookOpen className=&quot;h-5 w-5&quot; /&gt;
+          &lt;/div&gt;
+          &lt;div className=&quot;min-w-0&quot;&gt;
+            &lt;div className=&quot;flex items-center gap-2&quot;&gt;
+              &lt;h1 className=&quot;truncate text-base font-bold tracking-tight text-zinc-100&quot;&gt;
+                KomaTrack
+              &lt;/h1&gt;
+              &lt;span className=&quot;rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-400&quot;&gt;
+                {totalCount}
+              &lt;/span&gt;
+              {!isOnline && (
+                &lt;span className=&quot;rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300&quot;&gt;
+                  Offline
+                &lt;/span&gt;
+              )}
+            &lt;/div&gt;
+            &lt;p className=&quot;truncate text-[11px] text-zinc-500&quot;&gt;
+              Manga • Manhwa • Manhua
+            &lt;/p&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenImportModal}
+            disabled={isSyncing}
+            title="Paste or Import CSV"
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 active:scale-95 disabled:opacity-50"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Import</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCloudModal}
+            title="Online Cloud Sync (GitHub Gist)"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
+              cloudConnected
+                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                : 'border-zinc-800 bg-surface-900 text-zinc-300 hover:bg-surface-800'
+            }`}
+          >
+            <Cloud className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenUpdateModal}
+            title="App Updates"
+            className={`relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
+              hasAppUpdate
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-zinc-800 bg-surface-900 text-zinc-300 hover:bg-surface-800'
+            }`}
+          >
+            <ArrowDownToLine className="h-4 w-4" />
+            {hasAppUpdate && (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportCsv}
+            disabled={totalCount === 0}
+            title="Export CSV"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-surface-900 text-zinc-300 transition hover:bg-surface-800 active:scale-95 disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onResyncUnknowns}
+            disabled={isSyncing || totalCount === 0 || !isOnline}
+            title="Auto-categorize missing/unknown titles"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-surface-900 text-zinc-300 transition hover:bg-surface-800 active:scale-95 disabled:opacity-40"
+          >
+            <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-indigo-400' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onAddNew}
+            title="Add title manually"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-surface-900 text-zinc-300 transition hover:bg-surface-800 active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};
+=== END FILE: src/components/Header.tsx ===
+
+=== FILE: src/components/MangaCard.tsx ===
+import React from 'react';
+import { ExternalLink, Minus, Pencil, Plus } from 'lucide-react';
+import { MangaItem, OriginCategory } from '../types/manga';
+
+interface MangaCardProps {
+  item: MangaItem;
+  onChapterDelta: (id: string, delta: number) => void;
+  onEdit: (item: MangaItem) => void;
+}
+
+const CATEGORY_BADGE: Record<OriginCategory, string> = {
+  Manga: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+  Manhwa: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  Manhua: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  Unknown: 'bg-zinc-700/40 text-zinc-300 border-zinc-600/40',
+};
+
+export const MangaCard: React.FC&lt;MangaCardProps&gt; = ({
+  item,
+  onChapterDelta,
+  onEdit,
+}) => {
+  const initialLetter = item.title.trim().charAt(0).toUpperCase() || '?';
+
+  return (
+    &lt;article className=&quot;group flex gap-3 rounded-2xl border border-zinc-800/80 bg-surface-900 p-2.5 transition hover:border-zinc-700/90&quot;&gt;
+      {/* Cover Art */}
+      <button
+        type="button"
+        onClick={() => onEdit(item)}
+        className="relative h-28 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-800 text-left focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      >
+        {item.coverUrl ? (
+          &lt;img
+            src={item.coverUrl}
+            alt={item.title}
+            loading=&quot;lazy&quot;
+            className=&quot;h-full w-full object-cover&quot;
+          /&gt;
+        ) : (
+          <div
+            className="flex h-full w-full items-center justify-center bg-gradient-to-br from-surface-800 to-surface-700 text-xl font-bold text-zinc-500"
+            style={item.coverColor ? { backgroundColor: `${item.coverColor}22` } : undefined}
+          >
+            {initialLetter}
+          &lt;/div&gt;
+        )}
+      &lt;/button&gt;
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col justify-between">
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <h2
+              onClick={() => onEdit(item)}
+              className="line-clamp-2 cursor-pointer text-sm font-semibold leading-snug text-zinc-100 hover:text-indigo-300"
+            >
+              {item.title}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              aria-label={`Edit ${item.title}`}
+              className="shrink-0 rounded-lg p-1 text-zinc-500 transition hover:bg-surface-800 hover:text-zinc-200"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Badges Row */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              title="Tap to change category"
+              className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${CATEGORY_BADGE[item.category]}`}
+            >
+              {item.category}
+            </button>
+            <span className="rounded-md bg-surface-800 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+              {item.folder}
+            </span>
+            {item.genres.slice(0, 2).map((g) => (
+              <span
+                key={g}
+                className="hidden sm:inline rounded-md bg-zinc-800/50 px-1.5 py-0.5 text-[10px] text-zinc-500"
+              >
+                {g}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom Controls: Chapter -1/+1 and 1-tap External Links */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          {/* Chapter Stepper */}
+          <div className="inline-flex items-center rounded-xl border border-zinc-800 bg-surface-950 p-0.5">
+            <button
+              type="button"
+              onClick={() => onChapterDelta(item.id, -1)}
+              disabled={item.chapter <= 0}
+              aria-label="Decrease chapter"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-surface-800 active:scale-90 disabled:opacity-30"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <span className="min-w-[4.5rem] px-1.5 text-center text-xs font-semibold tabular-nums text-zinc-100">
+              Ch. {item.chapter}
+              {item.totalChapters ? (
+                <span className="font-normal text-zinc-500">/{item.totalChapters}</span>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChapterDelta(item.id, 1)}
+              aria-label="Increase chapter"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600/90 text-white transition hover:bg-indigo-500 active:scale-90"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* 1-tap MAL / AL / MU Link Buttons */}
+          <div className="flex items-center gap-1">
+            {item.url_al && (
+              <a
+                href={item.url_al}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/20"
+              >
+                AL
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            )}
+            {item.url_mal && (
+              <a
+                href={item.url_mal}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 rounded-lg border border-blue-500/25 bg-blue-500/10 px-2 py-1 text-[10px] font-bold text-blue-300 transition hover:bg-blue-500/20"
+              >
+                MAL
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            )}
+            {item.url_mu && (
+              <a
+                href={item.url_mu}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+              >
+                MU
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+};
+=== END FILE: src/components/MangaCard.tsx ===
+
+=== FILE: src/components/PasteImportModal.tsx ===
+import React, { useRef, useState } from 'react';
+import { ClipboardPaste, FileUp, X } from 'lucide-react';
+
+interface PasteImportModalProps {
+  onClose: () => void;
+  onImportText: (csvText: string) => void;
+  onImportFile: (file: File) => void;
+}
+
+export const PasteImportModal: React.FC&lt;PasteImportModalProps&gt; = ({
+  onClose,
+  onImportText,
+  onImportFile,
+}) => {
+  const [text, setText] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const fileRef = useRef&lt;HTMLInputElement&gt;(null);
+
+  const handleClipboardRead = async () => {
+    setPasteError(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) {
+        setPasteError('Clipboard is empty.');
+        return;
+      }
+      setText(clip);
+    } catch {
+      setPasteError('Tap inside the box below and long-press Paste.');
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onImportText(text);
+    onClose();
+  };
+
+  return (
+    &lt;div
+      className=&quot;fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4&quot;
+      onClick={onClose}
+    &gt;
+      <div
+        className="w-full max-w-lg rounded-t-3xl border border-zinc-800 bg-surface-900 p-5 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        &lt;div className=&quot;mb-3 flex items-center justify-between&quot;&gt;
+          &lt;div&gt;
+            &lt;h3 className=&quot;text-base font-bold text-zinc-100&quot;&gt;
+              Import or Paste comix.to CSV
+            &lt;/h3&gt;
+            &lt;p className=&quot;text-[11px] text-zinc-400&quot;&gt;
+              Paste your exported CSV text directly in the APK or choose a .csv file.
+            &lt;/p&gt;
+          &lt;/div&gt;
+          &lt;button
+            type=&quot;button&quot;
+            onClick={onClose}
+            className=&quot;rounded-lg p-1.5 text-zinc-400 hover:bg-surface-800 hover:text-zinc-100&quot;
+          &gt;
+            &lt;X className=&quot;h-4 w-4&quot; /&gt;
+          &lt;/button&gt;
+        &lt;/div&gt;
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClipboardRead}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/25 active:scale-95"
+            >
+              <ClipboardPaste className="h-4 w-4" />
+              Paste from Clipboard
+            </button>
+
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,text/csv,text/plain"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onImportFile(file);
+                  onClose();
+                }
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-surface-800 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:bg-surface-700 active:scale-95"
+            >
+              <FileUp className="h-4 w-4" />
+              Pick .CSV File
+            </button>
+          </div>
+
+          {pasteError && (
+            <p className="text-[11px] text-amber-300">{pasteError}</p>
+          )}
+
+          <textarea
+            rows={7}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={`title,chapter,folder,url_mal,url_al,url_mu\nSolo Leveling,179,Completed,https://myanimelist.net/manga/121496,https://anilist.co/manga/105398,...`}
+            className="w-full rounded-xl border border-zinc-800 bg-surface-950 p-3 font-mono text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-indigo-500"
+          />
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-zinc-800 px-4 py-2.5 text-xs font-semibold text-zinc-300 hover:bg-surface-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!text.trim()}
+              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-40"
+            >
+              Import, Save &amp; Categorize
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/PasteImportModal.tsx ===
+
+=== FILE: src/components/SearchSortBar.tsx ===
+import React from 'react';
+import { ArrowUpDown, Search, X } from 'lucide-react';
+import { SortOption } from '../types/manga';
+
+interface SearchSortBarProps {
+  query: string;
+  onQueryChange: (q: string) => void;
+  sortBy: SortOption;
+  onSortChange: (sort: SortOption) => void;
+}
+
+export const SearchSortBar: React.FC&lt;SearchSortBarProps&gt; = ({
+  query,
+  onQueryChange,
+  sortBy,
+  onSortChange,
+}) => {
+  return (
+    &lt;div className=&quot;flex items-center gap-2&quot;&gt;
+      &lt;div className=&quot;relative flex-1&quot;&gt;
+        &lt;Search className=&quot;pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500&quot; /&gt;
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Search titles or genres..."
+          className="w-full rounded-xl border border-zinc-800 bg-surface-900 py-2.5 pl-9 pr-9 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => onQueryChange('')}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-zinc-500 hover:text-zinc-300"
+            aria-label="Clear search"
+          >
+            &lt;X className=&quot;h-3.5 w-3.5&quot; /&gt;
+          &lt;/button&gt;
+        )}
+      &lt;/div&gt;
+
+      <div className="relative shrink-0">
+        <ArrowUpDown className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+        <select
+          value={sortBy}
+          onChange={(e) => onSortChange(e.target.value as SortOption)}
+          aria-label="Sort library"
+          className="appearance-none rounded-xl border border-zinc-800 bg-surface-900 py-2.5 pl-8 pr-7 text-xs font-medium text-zinc-200 outline-none transition focus:border-indigo-500/70"
+        >
+          <option value="updated_desc">Recent</option>
+          <option value="title_asc">Title A–Z</option>
+          <option value="title_desc">Title Z–A</option>
+          <option value="chapter_desc">Ch. High–Low</option>
+          <option value="chapter_asc">Ch. Low–High</option>
+        </select>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/SearchSortBar.tsx ===
+
+=== FILE: src/components/SyncProgressBanner.tsx ===
+import React from 'react';
+import { CheckCircle2, Loader2, Square, X } from 'lucide-react';
+import { SyncProgress } from '../types/manga';
+
+interface SyncProgressBannerProps {
+  progress: SyncProgress;
+  onCancel: () => void;
+  onDismiss: () => void;
+}
+
+export const SyncProgressBanner: React.FC&lt;SyncProgressBannerProps&gt; = ({
+  progress,
+  onCancel,
+  onDismiss,
+}) => {
+  if (progress.phase === 'idle') return null;
+
+  const pct =
+    progress.total > 0
+      ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
+      : progress.phase === 'done'
+        ? 100
+        : 0;
+
+  return (
+    &lt;div className=&quot;rounded-2xl border border-indigo-500/30 bg-surface-900 p-3.5 shadow-lg shadow-black/30&quot;&gt;
+      &lt;div className=&quot;flex items-start justify-between gap-2&quot;&gt;
+        &lt;div className=&quot;flex items-center gap-2 min-w-0&quot;&gt;
+          {progress.active ? (
+            &lt;Loader2 className=&quot;h-4 w-4 shrink-0 animate-spin text-indigo-400&quot; /&gt;
+          ) : (
+            &lt;CheckCircle2 className=&quot;h-4 w-4 shrink-0 text-emerald-400&quot; /&gt;
+          )}
+          &lt;p className=&quot;truncate text-xs font-medium text-zinc-200&quot;&gt;
+            {progress.message}
+          &lt;/p&gt;
+        &lt;/div&gt;
+
+        {progress.active ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:bg-zinc-700"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            Stop
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="shrink-0 rounded-lg p-1 text-zinc-500 hover:text-zinc-300"
+            aria-label="Dismiss sync status"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${
+            progress.active
+              ? 'bg-gradient-to-r from-indigo-500 via-sky-500 to-pink-500'
+              : 'bg-emerald-500'
+          }`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <span>
+          {progress.completed} / {progress.total} titles ({pct}%)
+        </span>
+        <div className="flex items-center gap-3">
+          <span>AniList: {progress.matchedAniList}</span>
+          <span>Jikan: {progress.matchedJikan}</span>
+          {progress.unresolved > 0 && (
+            <span className="text-amber-300">Manual: {progress.unresolved}</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/SyncProgressBanner.tsx ===
+
+=== FILE: src/components/UpdateModal.tsx ===
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  APP_VERSION,
+  UpdateCheckState,
+  getSavedGithubRepo,
+  saveGithubRepo,
+} from '../services/updater';
+
+interface UpdateModalProps {
+  updateState: UpdateCheckState;
+  onCheckNow: (repo: string) => void;
+  onClose: () => void;
+}
+
+export const UpdateModal: React.FC&lt;UpdateModalProps&gt; = ({
+  updateState,
+  onCheckNow,
+  onClose,
+}) => {
+  const [repo, setRepo] = useState(() => getSavedGithubRepo());
+
+  const handleCheck = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveGithubRepo(repo);
+    onCheckNow(repo);
+  };
+
+  return (
+    &lt;div
+      className=&quot;fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4&quot;
+      onClick={onClose}
+    &gt;
+      <div
+        className="w-full max-w-md rounded-t-3xl border border-zinc-800 bg-surface-900 p-5 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        &lt;div className=&quot;mb-3 flex items-center justify-between&quot;&gt;
+          &lt;div className=&quot;flex items-center gap-2&quot;&gt;
+            &lt;Sparkles className=&quot;h-5 w-5 text-emerald-400&quot; /&gt;
+            &lt;div&gt;
+              &lt;h3 className=&quot;text-base font-bold text-zinc-100&quot;&gt;App Updates&lt;/h3&gt;
+              &lt;p className=&quot;text-[11px] text-zinc-400&quot;&gt;
+                Current version: v{APP_VERSION}
+              &lt;/p&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;button
+            type=&quot;button&quot;
+            onClick={onClose}
+            className=&quot;rounded-lg p-1.5 text-zinc-400 hover:bg-surface-800 hover:text-zinc-100&quot;
+          &gt;
+            &lt;X className=&quot;h-4 w-4&quot; /&gt;
+          &lt;/button&gt;
+        &lt;/div&gt;
+
+        <form onSubmit={handleCheck} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              GitHub Repository (username/repo)
+            </label>
+            <input
+              type="text"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              placeholder="rahuldebnath/komatrack"
+              className="w-full rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          {updateState.status === 'available' && (
+            <div className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-300">
+                  Update Available: v{updateState.release.version}
+                </span>
+                {updateState.release.releasePageUrl && (
+                  <a
+                    href={updateState.release.releasePageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-emerald-200 underline"
+                  >
+                    Notes
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+
+              <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-200">
+                {updateState.release.changelog}
+              </p>
+
+              <a
+                href={updateState.release.apkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-zinc-950 transition hover:bg-emerald-400 active:scale-95"
+              >
+                <Download className="h-4 w-4" />
+                Download &amp; Install APK (v{updateState.release.version})
+              </a>
+              <p className="text-[10px] leading-snug text-emerald-200/80">
+                Signed with your persistent release keystore so Android installs directly over the existing app without uninstalling.
+              </p>
+            </div>
+          )}
+
+          {updateState.status === 'up-to-date' && (
+            <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-surface-950 px-3 py-2.5 text-xs text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>You&apos;re on the latest version (v{APP_VERSION}).</span>
+            </div>
+          )}
+
+          {updateState.status === 'error' && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300">
+              {updateState.message}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-300 hover:bg-surface-800"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={updateState.status === 'checking'}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              {updateState.status === 'checking' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Checking...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Check for Updates
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+=== END FILE: src/components/UpdateModal.tsx ===
+
+=== FILE: src/db/storage.ts ===
+import { MangaItem } from '../types/manga';
+
+const DB_NAME = 'komatrack-library-db';
+const DB_VERSION = 1;
+const STORE_NAME = 'library_items';
+const FALLBACK_LS_KEY = 'komatrack_library_fallback_v1';
+
+function openDB(): Promise&lt;IDBDatabase&gt; {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        store.createIndex('folder', 'folder', { unique: false });
+        store.createIndex('category', 'category', { unique: false });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'));
+  });
+}
+
+function readFallback(): MangaItem[] {
+  try {
+    const raw = localStorage.getItem(FALLBACK_LS_KEY);
+    return raw ? (JSON.parse(raw) as MangaItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeFallback(items: MangaItem[]): void {
+  try {
+    localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors in fallback mode
+  }
+}
+
+export async function loadAllItems(): Promise<MangaItem[]> {
+  try {
+    const db = await openDB();
+    return await new Promise<MangaItem[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result as MangaItem[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return readFallback();
+  }
+}
+
+export async function saveAllItems(items: MangaItem[]): Promise&lt;void&gt; {
+  writeFallback(items);
+  try {
+    const db = await openDB();
+    await new Promise&lt;void&gt;((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.clear();
+      for (const item of items) {
+        store.put(item);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Already persisted to localStorage fallback
+  }
+}
+
+export async function upsertItem(item: MangaItem): Promise&lt;void&gt; {
+  try {
+    const db = await openDB();
+    await new Promise&lt;void&gt;((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    const current = readFallback();
+    const idx = current.findIndex((i) => i.id === item.id);
+    if (idx >= 0) current[idx] = item;
+    else current.push(item);
+    writeFallback(current);
+  } catch {
+    const current = readFallback();
+    const idx = current.findIndex((i) => i.id === item.id);
+    if (idx >= 0) current[idx] = item;
+    else current.push(item);
+    writeFallback(current);
+  }
+}
+
+export async function deleteItemById(id: string): Promise&lt;void&gt; {
+  try {
+    const db = await openDB();
+    await new Promise&lt;void&gt;((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Fallback handled below
+  }
+  const current = readFallback().filter((i) => i.id !== id);
+  writeFallback(current);
+}
+
+export async function clearAllItems(): Promise&lt;void&gt; {
+  writeFallback([]);
+  try {
+    const db = await openDB();
+    await new Promise&lt;void&gt;((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Already cleared fallback
+  }
+}
+=== END FILE: src/db/storage.ts ===
+
+=== FILE: src/services/anilist.ts ===
+import { OriginCategory } from '../types/manga';
+
+const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
+export const ANILIST_BATCH_SIZE = 50;
+
+export interface AniListMediaInfo {
+  id: number;
+  category: OriginCategory;
+  countryOfOrigin: string | null;
+  coverUrl: string;
+  coverColor?: string;
+  genres: string[];
+  totalChapters: number | null;
+  publishingStatus?: string;
+  siteUrl?: string;
+}
+
+const BATCH_QUERY = `
+  query ($ids: [Int], $page: Int, $perPage: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(id_in: $ids, type: MANGA) {
+        id
+        countryOfOrigin
+        chapters
+        status
+        genres
+        siteUrl
+        coverImage {
+          large
+          medium
+          color
+        }
+      }
+    }
+  }
+`;
+
+export function mapCountryToCategory(country?: string | null): OriginCategory {
+  switch (country?.toUpperCase()) {
+    case 'JP':
+      return 'Manga';
+    case 'KR':
+      return 'Manhwa';
+    case 'CN':
+    case 'TW':
+      return 'Manhua';
+    default:
+      return 'Unknown';
+  }
+}
+
+export async function fetchAniListBatch(
+  ids: number[],
+  signal?: AbortSignal
+): Promise<Map<number, AniListMediaInfo>> {
+  const resultMap = new Map<number, AniListMediaInfo>();
+  if (ids.length === 0) return resultMap;
+
+  const response = await fetch(ANILIST_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    signal,
+    body: JSON.stringify({
+      query: BATCH_QUERY,
+      variables: {
+        ids,
+        page: 1,
+        perPage: ANILIST_BATCH_SIZE,
+      },
+    }),
+  });
+
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers.get('Retry-After') || '5');
+    await new Promise((r) => setTimeout(r, retryAfter * 1000));
+    return fetchAniListBatch(ids, signal);
+  }
+
+  if (!response.ok) {
+    throw new Error(`AniList API returned HTTP ${response.status}`);
+  }
+
+  const json = await response.json();
+  const mediaList = json?.data?.Page?.media ?? [];
+
+  for (const m of mediaList) {
+    const info: AniListMediaInfo = {
+      id: m.id,
+      category: mapCountryToCategory(m.countryOfOrigin),
+      countryOfOrigin: m.countryOfOrigin ?? null,
+      coverUrl: m.coverImage?.large || m.coverImage?.medium || '',
+      coverColor: m.coverImage?.color || undefined,
+      genres: Array.isArray(m.genres) ? m.genres.slice(0, 4) : [],
+      totalChapters: typeof m.chapters === 'number' ? m.chapters : null,
+      publishingStatus: m.status ?? undefined,
+      siteUrl: m.siteUrl ?? undefined,
+    };
+    resultMap.set(m.id, info);
+  }
+
+  return resultMap;
+}
+=== END FILE: src/services/anilist.ts ===
+
+=== FILE: src/services/categorizer.ts ===
+import { CsvRow, MangaItem, SyncProgress } from '../types/manga';
+import { ANILIST_BATCH_SIZE, fetchAniListBatch } from './anilist';
+import { extractAniListId, extractMalId } from './csv';
+import { fetchJikanFallback, sleepWithAbort } from './jikan';
+
+function normalizeKey(title: string): string {
+  return title.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function makeId(row: CsvRow): string {
+  const alId = extractAniListId(row.url_al);
+  if (alId) return `al_${alId}`;
+  const malId = extractMalId(row.url_mal);
+  if (malId) return `mal_${malId}`;
+  return `title_${normalizeKey(row.title).replace(/[^a-z0-9]/g, '_').slice(0, 48)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Merges imported CSV rows with any existing local library items,
+ * preserving manual category overrides and previously cached covers.
+ */
+export function mergeCsvRowsWithLibrary(
+  rows: CsvRow[],
+  existing: MangaItem[]
+): MangaItem[] {
+  const byAl = new Map<number, MangaItem>();
+  const byMal = new Map<number, MangaItem>();
+  const byTitle = new Map<string, MangaItem>();
+
+  for (const item of existing) {
+    if (item.anilistId) byAl.set(item.anilistId, item);
+    if (item.malId) byMal.set(item.malId, item);
+    byTitle.set(normalizeKey(item.title), item);
+  }
+
+  const now = Date.now();
+  const mergedMap = new Map<string, MangaItem>();
+
+  // Keep existing items first so non-CSV manual additions are not lost
+  for (const item of existing) {
+    mergedMap.set(item.id, item);
+  }
+
+  for (const row of rows) {
+    const anilistId = extractAniListId(row.url_al);
+    const malId = extractMalId(row.url_mal);
+    const prev =
+      (anilistId ? byAl.get(anilistId) : undefined) ??
+      (malId ? byMal.get(malId) : undefined) ??
+      byTitle.get(normalizeKey(row.title));
+
+    if (prev) {
+      mergedMap.set(prev.id, {
+        ...prev,
+        title: row.title,
+        chapter: row.chapter,
+        folder: row.folder,
+        url_mal: row.url_mal || prev.url_mal,
+        url_al: row.url_al || prev.url_al,
+        url_mu: row.url_mu || prev.url_mu,
+        anilistId: anilistId ?? prev.anilistId ?? null,
+        malId: malId ?? prev.malId ?? null,
+        updatedAt: now,
+      });
+    } else {
+      const id = makeId(row);
+      mergedMap.set(id, {
+        id,
+        title: row.title,
+        chapter: row.chapter,
+        totalChapters: null,
+        folder: row.folder,
+        category: 'Unknown',
+        isManualCategory: false,
+        url_mal: row.url_mal,
+        url_al: row.url_al,
+        url_mu: row.url_mu,
+        anilistId,
+        malId,
+        coverUrl: '',
+        genres: [],
+        syncSource: 'none',
+        updatedAt: now,
+      });
+    }
+  }
+
+  return Array.from(mergedMap.values());
+}
+
+/**
+ * Runs the two-tier auto-categorization pipeline:
+ * 1) AniList GraphQL batched up to 50 IDs per request.
+ * 2) Jikan REST API v4 fallback for entries missing AniList IDs or unresolved.
+ * Manual overrides (`isManualCategory === true`) are always preserved.
+ */
+export async function syncLibraryMetadata(
+  items: MangaItem[],
+  options: {
+    onlyUnknownOrMissingCover?: boolean;
+    signal?: AbortSignal;
+    onProgress: (progress: SyncProgress) => void;
+    onBatchUpdate: (updatedItems: MangaItem[]) => void;
+  }
+): Promise<MangaItem[]> {
+  const { onlyUnknownOrMissingCover = false, signal, onProgress, onBatchUpdate } = options;
+  const working = items.map((item) => ({ ...item }));
+
+  const targets = working.filter((item) => {
+    if (!onlyUnknownOrMissingCover) return true;
+    return (!item.isManualCategory && item.category === 'Unknown') || !item.coverUrl;
+  });
+
+  if (targets.length === 0) {
+    onProgress({
+      active: false,
+      phase: 'done',
+      completed: 0,
+      total: 0,
+      message: 'All titles are already categorized.',
+      matchedAniList: 0,
+      matchedJikan: 0,
+      unresolved: 0,
+    });
+    return working;
+  }
+
+  let completed = 0;
+  let matchedAniList = 0;
+  let matchedJikan = 0;
+  let unresolved = 0;
+  const total = targets.length;
+
+  // Step 1: AniList GraphQL batches (50 IDs per request)
+  const withAniList = targets.filter((i) => typeof i.anilistId === 'number' && i.anilistId > 0);
+  const resolvedIds = new Set&lt;string&gt;();
+
+  for (let i = 0; i < withAniList.length; i += ANILIST_BATCH_SIZE) {
+    if (signal?.aborted) break;
+    const chunk = withAniList.slice(i, i + ANILIST_BATCH_SIZE);
+    const batchNum = Math.floor(i / ANILIST_BATCH_SIZE) + 1;
+    const totalBatches = Math.ceil(withAniList.length / ANILIST_BATCH_SIZE);
+
+    onProgress({
+      active: true,
+      phase: 'anilist',
+      completed,
+      total,
+      message: `Querying AniList batch ${batchNum}/${totalBatches} (${chunk.length} titles)...`,
+      matchedAniList,
+      matchedJikan,
+      unresolved,
+    });
+
+    try {
+      const ids = chunk.map((c) => c.anilistId as number);
+      const map = await fetchAniListBatch(ids, signal);
+
+      for (const target of chunk) {
+        const info = target.anilistId ? map.get(target.anilistId) : undefined;
+        if (info) {
+          if (!target.isManualCategory && info.category !== 'Unknown') {
+            target.category = info.category;
+            target.syncSource = 'anilist';
+          }
+          target.countryOfOrigin = info.countryOfOrigin ?? target.countryOfOrigin;
+          target.coverUrl = info.coverUrl || target.coverUrl;
+          target.coverColor = info.coverColor || target.coverColor;
+          target.genres = info.genres.length > 0 ? info.genres : target.genres;
+          target.totalChapters = info.totalChapters ?? target.totalChapters;
+          target.publishingStatus = info.publishingStatus || target.publishingStatus;
+          if (!target.url_al && info.siteUrl) target.url_al = info.siteUrl;
+          resolvedIds.add(target.id);
+          matchedAniList++;
+          completed++;
+        }
+      }
+      onBatchUpdate([...working]);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') break;
+      // If AniList fails for a batch, remaining items automatically fall through to Jikan
+    }
+
+    if (i + ANILIST_BATCH_SIZE < withAniList.length) {
+      await sleepWithAbort(1100, signal).catch(() => {});
+    }
+  }
+
+  // Step 2: Jikan REST API v4 fallback for entries without AniList match
+  const fallbackTargets = targets.filter((t) => !resolvedIds.has(t.id));
+
+  for (let idx = 0; idx < fallbackTargets.length; idx++) {
+    if (signal?.aborted) break;
+    const target = fallbackTargets[idx];
+
+    onProgress({
+      active: true,
+      phase: 'jikan',
+      completed,
+      total,
+      message: `Jikan fallback (${idx + 1}/${fallbackTargets.length}): ${target.title}`,
+      matchedAniList,
+      matchedJikan,
+      unresolved,
+    });
+
+    try {
+      const info = await fetchJikanFallback(target.malId, target.title, signal);
+      if (info) {
+        if (!target.isManualCategory && info.category !== 'Unknown') {
+          target.category = info.category;
+          target.syncSource = 'jikan';
+        }
+        target.malId = target.malId ?? info.malId;
+        target.coverUrl = info.coverUrl || target.coverUrl;
+        target.genres = info.genres.length > 0 ? info.genres : target.genres;
+        target.totalChapters = info.totalChapters ?? target.totalChapters;
+        target.publishingStatus = info.publishingStatus || target.publishingStatus;
+        if (!target.url_mal && info.url) target.url_mal = info.url;
+        matchedJikan++;
+      } else {
+        unresolved++;
+      }
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') break;
+      unresolved++;
+    }
+
+    completed++;
+    onBatchUpdate([...working]);
+  }
+
+  const finalPhase = signal?.aborted ? 'cancelled' : 'done';
+  onProgress({
+    active: false,
+    phase: finalPhase,
+    completed,
+    total,
+    message:
+      finalPhase === 'cancelled'
+        ? `Sync paused (${matchedAniList + matchedJikan} matched so far).`
+        : `Sync complete: ${matchedAniList} via AniList, ${matchedJikan} via Jikan${unresolved > 0 ? `, ${unresolved} need manual tag` : ''}.`,
+    matchedAniList,
+    matchedJikan,
+    unresolved,
+  });
+
+  return working;
+}
+=== END FILE: src/services/categorizer.ts ===
+
+=== FILE: src/services/csv.ts ===
+import { CsvRow, FolderType, MangaItem } from '../types/manga';
+
+const FOLDER_MAP: Record<string, FolderType> = {
+  reading: 'Reading',
+  'plan to read': 'Plan to Read',
+  plantoread: 'Plan to Read',
+  completed: 'Completed',
+  'on-hold': 'On-Hold',
+  'on hold': 'On-Hold',
+  onhold: 'On-Hold',
+};
+
+export function normalizeFolder(raw: string): FolderType {
+  const key = raw.trim().toLowerCase();
+  return FOLDER_MAP[key] ?? 'Plan to Read';
+}
+
+export function extractAniListId(url: string): number | null {
+  if (!url) return null;
+  const match = url.match(/anilist\.co\/manga\/(\d+)/i);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+export function extractMalId(url: string): number | null {
+  if (!url) return null;
+  const match = url.match(/myanimelist\.net\/manga\/(\d+)/i);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+/**
+ * RFC-4180 compliant CSV parser that safely handles quoted commas,
+ * escaped quotes (""), CRLF/LF line endings, and UTF-8 BOM.
+ */
+function parseCsvMatrix(text: string): string[][] {
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    const next = cleaned[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field.trim());
+        field = '';
+      } else if (ch === '\r' && next === '\n') {
+        row.push(field.trim());
+        rows.push(row);
+        row = [];
+        field = '';
+        i++;
+      } else if (ch === '\n' || ch === '\r') {
+        row.push(field.trim());
+        rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    rows.push(row);
+  }
+
+  return rows.filter((r) => r.some((cell) => cell.length > 0));
+}
+
+export function parseReadingListCsv(csvText: string): CsvRow[] {
+  const matrix = parseCsvMatrix(csvText);
+  if (matrix.length < 2) return [];
+
+  const headers = matrix[0].map((h) => h.toLowerCase().trim());
+  const idxTitle = headers.indexOf('title');
+  const idxChapter = headers.indexOf('chapter');
+  const idxFolder = headers.indexOf('folder');
+  const idxMal = headers.indexOf('url_mal');
+  const idxAl = headers.indexOf('url_al');
+  const idxMu = headers.indexOf('url_mu');
+
+  if (idxTitle === -1) {
+    throw new Error('CSV is missing the required "title" column.');
+  }
+
+  const results: CsvRow[] = [];
+
+  for (let i = 1; i < matrix.length; i++) {
+    const cols = matrix[i];
+    const title = (cols[idxTitle] ?? '').trim();
+    if (!title) continue;
+
+    const rawChap = idxChapter >= 0 ? cols[idxChapter] ?? '0' : '0';
+    const parsedChap = Number.parseFloat(rawChap.replace(/[^0-9.]/g, ''));
+    const chapter = Number.isFinite(parsedChap) ? parsedChap : 0;
+
+    const folder = normalizeFolder(idxFolder >= 0 ? cols[idxFolder] ?? '' : '');
+    const url_mal = idxMal >= 0 ? (cols[idxMal] ?? '').trim() : '';
+    const url_al = idxAl >= 0 ? (cols[idxAl] ?? '').trim() : '';
+    const url_mu = idxMu >= 0 ? (cols[idxMu] ?? '').trim() : '';
+
+    results.push({ title, chapter, folder, url_mal, url_al, url_mu });
+  }
+
+  return results;
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Exports library back to CSV preserving the exact 6 core columns
+ * plus `category` so re-imports or external spreadsheets keep your tags.
+ */
+export function exportLibraryToCsv(items: MangaItem[]): string {
+  const header = ['title', 'chapter', 'folder', 'url_mal', 'url_al', 'url_mu', 'category'];
+  const lines = [header.join(',')];
+
+  for (const item of items) {
+    lines.push(
+      [
+        escapeCsvCell(item.title),
+        escapeCsvCell(item.chapter),
+        escapeCsvCell(item.folder),
+        escapeCsvCell(item.url_mal),
+        escapeCsvCell(item.url_al),
+        escapeCsvCell(item.url_mu),
+        escapeCsvCell(item.category),
+      ].join(',')
+    );
+  }
+
+  return lines.join('\n');
+}
+
+export function triggerCsvDownload(items: MangaItem[]): void {
+  const csv = exportLibraryToCsv(items);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `manga-list-${dateStamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+=== END FILE: src/services/csv.ts ===
+
+=== FILE: src/services/gistSync.ts ===
+import { MangaItem } from '../types/manga';
+
+const GIST_CONFIG_KEY = 'komatrack_gist_sync_config_v1';
+const GIST_FILENAME = 'komatrack-library.json';
+
+export interface GistSyncConfig {
+  token: string;
+  gistId: string;
+  autoSync: boolean;
+  lastSyncedAt?: number;
+}
+
+export function loadGistConfig(): GistSyncConfig {
+  try {
+    const raw = localStorage.getItem(GIST_CONFIG_KEY);
+    if (!raw) return { token: '', gistId: '', autoSync: true };
+    const parsed = JSON.parse(raw) as Partial&lt;GistSyncConfig&gt;;
+    return {
+      token: parsed.token ?? '',
+      gistId: parsed.gistId ?? '',
+      autoSync: parsed.autoSync ?? true,
+      lastSyncedAt: parsed.lastSyncedAt,
+    };
+  } catch {
+    return { token: '', gistId: '', autoSync: true };
+  }
+}
+
+export function saveGistConfig(config: GistSyncConfig): void {
+  localStorage.setItem(GIST_CONFIG_KEY, JSON.stringify(config));
+}
+
+export function isGistConfigured(config: GistSyncConfig): boolean {
+  return config.token.trim().length > 0;
+}
+
+/**
+ * Merges remote cloud items and local items by ID, keeping whichever entry
+ * has the newer `updatedAt` timestamp so offline edits on mobile aren't lost.
+ */
+export function mergeCloudAndLocal(
+  localItems: MangaItem[],
+  remoteItems: MangaItem[]
+): MangaItem[] {
+  const map = new Map<string, MangaItem>();
+  for (const item of remoteItems) {
+    map.set(item.id, item);
+  }
+  for (const item of localItems) {
+    const existing = map.get(item.id);
+    if (!existing || item.updatedAt >= existing.updatedAt) {
+      map.set(item.id, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Pushes the library JSON to a private GitHub Gist.
+ * If `config.gistId` is empty, automatically creates a new private Gist
+ * and returns the newly created `gistId`.
+ */
+export async function pushLibraryToGist(
+  config: GistSyncConfig,
+  items: MangaItem[]
+): Promise<{ gistId: string; syncedAt: number }> {
+  const token = config.token.trim();
+  if (!token) throw new Error('GitHub Personal Access Token is required.');
+
+  const payload = JSON.stringify(
+    {
+      app: 'KomaTrack',
+      version: 1,
+      updatedAt: Date.now(),
+      items,
+    },
+    null,
+    2
+  );
+
+  const isUpdate = config.gistId.trim().length > 0;
+  const endpoint = isUpdate
+    ? `https://api.github.com/gists/${config.gistId.trim()}`
+    : 'https://api.github.com/gists';
+
+  const res = await fetch(endpoint, {
+    method: isUpdate ? 'PATCH' : 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      description: 'KomaTrack — Manga, Manhwa & Manhua Library Backup (Private)',
+      public: false,
+      files: {
+        [GIST_FILENAME]: {
+          content: payload,
+        },
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new Error(`GitHub Gist push failed (HTTP ${res.status}): ${errBody.slice(0, 120)}`);
+  }
+
+  const data = await res.json();
+  const syncedAt = Date.now();
+  const nextConfig: GistSyncConfig = {
+    ...config,
+    gistId: data.id || config.gistId,
+    lastSyncedAt: syncedAt,
+  };
+  saveGistConfig(nextConfig);
+  return { gistId: nextConfig.gistId, syncedAt };
+}
+
+/**
+ * Pulls the library JSON from the configured private GitHub Gist.
+ */
+export async function pullLibraryFromGist(
+  config: GistSyncConfig
+): Promise<{ items: MangaItem[]; syncedAt: number }> {
+  const token = config.token.trim();
+  const gistId = config.gistId.trim();
+  if (!token || !gistId) {
+    throw new Error('Both GitHub Token and Gist ID are required to pull.');
+  }
+
+  const res = await fetch(`https://api.github.com/gists/${gistId}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`GitHub Gist pull failed (HTTP ${res.status})`);
+  }
+
+  const data = await res.json();
+  const file = data?.files?.[GIST_FILENAME];
+  if (!file?.content) {
+    throw new Error(`File "${GIST_FILENAME}" not found in Gist.`);
+  }
+
+  const parsed = JSON.parse(file.content);
+  const items: MangaItem[] = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.items)
+      ? parsed.items
+      : [];
+
+  const syncedAt = Date.now();
+  saveGistConfig({ ...config, lastSyncedAt: syncedAt });
+  return { items, syncedAt };
+}
+=== END FILE: src/services/gistSync.ts ===
+
+=== FILE: src/services/jikan.ts ===
+import { OriginCategory } from '../types/manga';
+
+const JIKAN_BASE = 'https://api.jikan.moe/v4';
+const JIKAN_MIN_DELAY_MS = 1100; // Respects Jikan's 3 req/s & 60 req/min rate limit
+
+export interface JikanMediaInfo {
+  malId: number;
+  category: OriginCategory;
+  coverUrl: string;
+  genres: string[];
+  totalChapters: number | null;
+  publishingStatus?: string;
+  url?: string;
+}
+
+export function mapJikanTypeToCategory(type?: string | null): OriginCategory {
+  const normalized = (type ?? '').trim().toLowerCase();
+  if (normalized === 'manhwa') return 'Manhwa';
+  if (normalized === 'manhua') return 'Manhua';
+  if (
+    normalized === 'manga' ||
+    normalized === 'one-shot' ||
+    normalized === 'doujinshi'
+  ) {
+    return 'Manga';
+  }
+  return 'Unknown';
+}
+
+export async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise&lt;void&gt; {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  await new Promise&lt;void&gt;((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchJikanJson(url: string, signal?: AbortSignal, attempt = 0): Promise&lt;any&gt; {
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (res.status === 429 && attempt < 3) {
+    await sleepWithAbort(2000 * (attempt + 1), signal);
+    return fetchJikanJson(url, signal, attempt + 1);
+  }
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok) {
+    throw new Error(`Jikan API returned HTTP ${res.status}`);
+  }
+
+  return res.json();
+}
+
+function parseJikanPayload(data: any): JikanMediaInfo | null {
+  if (!data || typeof data !== 'object') return null;
+  const genres: string[] = Array.isArray(data.genres)
+    ? data.genres.map((g: { name?: string }) => g.name).filter(Boolean).slice(0, 4)
+    : [];
+
+  return {
+    malId: data.mal_id,
+    category: mapJikanTypeToCategory(data.type),
+    coverUrl:
+      data.images?.jpg?.large_image_url ||
+      data.images?.jpg?.image_url ||
+      data.images?.webp?.large_image_url ||
+      '',
+    genres,
+    totalChapters: typeof data.chapters === 'number' ? data.chapters : null,
+    publishingStatus: data.status ?? undefined,
+    url: data.url ?? undefined,
+  };
+}
+
+export async function fetchJikanFallback(
+  malId: number | null | undefined,
+  title: string,
+  signal?: AbortSignal
+): Promise<JikanMediaInfo | null> {
+  await sleepWithAbort(JIKAN_MIN_DELAY_MS, signal);
+
+  // 1. Direct MAL ID lookup if available
+  if (malId) {
+    const byId = await fetchJikanJson(`${JIKAN_BASE}/manga/${malId}`, signal);
+    if (byId?.data) {
+      return parseJikanPayload(byId.data);
+    }
+    await sleepWithAbort(JIKAN_MIN_DELAY_MS, signal);
+  }
+
+  // 2. Title search fallback
+  const query = encodeURIComponent(title.trim());
+  const bySearch = await fetchJikanJson(`${JIKAN_BASE}/manga?q=${query}&limit=3`, signal);
+  const candidates: any[] = Array.isArray(bySearch?.data) ? bySearch.data : [];
+  if (candidates.length === 0) return null;
+
+  const lowerTitle = title.trim().toLowerCase();
+  const exactMatch = candidates.find(
+    (c) =>
+      c.title?.toLowerCase() === lowerTitle ||
+      c.title_english?.toLowerCase() === lowerTitle
+  );
+
+  return parseJikanPayload(exactMatch ?? candidates[0]);
+}
+=== END FILE: src/services/jikan.ts ===
+
+=== FILE: src/services/updater.ts ===
+export const APP_VERSION = '1.0.0';
+
+// Set your GitHub repo here (or update it inside the app's Update modal)
+export const DEFAULT_GITHUB_REPO = '<GITHUB_USERNAME>/<REPO_NAME>';
+
+const REPO_STORAGE_KEY = 'komatrack_github_repo_v1';
+
+export interface AppReleaseInfo {
+  version: string;
+  tagName: string;
+  changelog: string;
+  apkUrl: string;
+  releasePageUrl: string;
+  publishedAt?: string;
+}
+
+export type UpdateCheckState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'available'; release: AppReleaseInfo }
+  | { status: 'up-to-date' }
+  | { status: 'error'; message: string };
+
+export function getSavedGithubRepo(): string {
+  try {
+    return localStorage.getItem(REPO_STORAGE_KEY) || DEFAULT_GITHUB_REPO;
+  } catch {
+    return DEFAULT_GITHUB_REPO;
+  }
+}
+
+export function saveGithubRepo(repo: string): void {
+  try {
+    localStorage.setItem(REPO_STORAGE_KEY, repo.trim());
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isNewerSemVer(remote: string, current: string): boolean {
+  const parse = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((s) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0);
+
+  const r = parse(remote);
+  const c = parse(current);
+  const len = Math.max(r.length, c.length);
+  for (let i = 0; i < len; i++) {
+    const rv = r[i] ?? 0;
+    const cv = c[i] ?? 0;
+    if (rv !== cv) return rv > cv;
+  }
+  return false;
+}
+
+export async function checkGithubUpdate(
+  repoOverride?: string
+): Promise&lt;UpdateCheckState&gt; {
+  const repo = (repoOverride ?? getSavedGithubRepo()).trim();
+  if (!repo || repo.includes('<') || !repo.includes('/')) {
+    return {
+      status: 'error',
+      message: 'Enter your GitHub repo (username/repo-name) to check for updates.',
+    };
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/releases/latest`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+        },
+      }
+    );
+
+    if (res.status === 404) {
+      return { status: 'up-to-date' };
+    }
+    if (!res.ok) {
+      return {
+        status: 'error',
+        message: `GitHub API returned HTTP ${res.status}.`,
+      };
+    }
+
+    const data = await res.json();
+    const tagName: string = (data.tag_name ?? '').trim();
+    const version = tagName.replace(/^v/i, '');
+    const changelog: string =
+      (data.body ?? '').trim() || 'Bug fixes and improvements.';
+    const releasePageUrl: string = data.html_url ?? '';
+    const assets: Array<{ name?: string; browser_download_url?: string }> =
+      Array.isArray(data.assets) ? data.assets : [];
+
+    const apkAsset = assets.find((a) =>
+      (a.name ?? '').toLowerCase().endsWith('.apk')
+    );
+
+    if (!version || !apkAsset?.browser_download_url) {
+      return {
+        status: 'error',
+        message: `Release ${tagName || 'latest'} has no .apk file attached yet.`,
+      };
+    }
+
+    if (isNewerSemVer(version, APP_VERSION)) {
+      return {
+        status: 'available',
+        release: {
+          version,
+          tagName,
+          changelog,
+          apkUrl: apkAsset.browser_download_url,
+          releasePageUrl,
+          publishedAt: data.published_at,
+        },
+      };
+    }
+
+    return { status: 'up-to-date' };
+  } catch (err) {
+    return {
+      status: 'error',
+      message:
+        err instanceof Error ? err.message : 'Could not reach GitHub Releases.',
+    };
+  }
+}
+=== END FILE: src/services/updater.ts ===
+
+=== FILE: src/types/manga.ts ===
+export type OriginCategory = 'Manga' | 'Manhwa' | 'Manhua' | 'Unknown';
+
+export type FolderType = 'Reading' | 'Plan to Read' | 'Completed' | 'On-Hold';
+
+export const FOLDERS: FolderType[] = [
+  'Reading',
+  'Plan to Read',
+  'Completed',
+  'On-Hold',
+];
+
+export const CATEGORIES: OriginCategory[] = [
+  'Manga',
+  'Manhwa',
+  'Manhua',
+  'Unknown',
+];
+
+export type SortOption =
+  | 'updated_desc'
+  | 'title_asc'
+  | 'title_desc'
+  | 'chapter_desc'
+  | 'chapter_asc';
+
+export interface MangaItem {
+  id: string;
+  title: string;
+  chapter: number;
+  totalChapters?: number | null;
+  folder: FolderType;
+  category: OriginCategory;
+  isManualCategory: boolean;
+  url_mal: string;
+  url_al: string;
+  url_mu: string;
+  anilistId?: number | null;
+  malId?: number | null;
+  coverUrl?: string;
+  coverColor?: string;
+  genres: string[];
+  publishingStatus?: string;
+  countryOfOrigin?: string;
+  syncSource?: 'anilist' | 'jikan' | 'manual' | 'none';
+  updatedAt: number;
+}
+
+export interface CsvRow {
+  title: string;
+  chapter: number;
+  folder: FolderType;
+  url_mal: string;
+  url_al: string;
+  url_mu: string;
+}
+
+export interface SyncProgress {
+  active: boolean;
+  phase: 'idle' | 'parsing' | 'anilist' | 'jikan' | 'done' | 'cancelled' | 'error';
+  completed: number;
+  total: number;
+  message: string;
+  matchedAniList: number;
+  matchedJikan: number;
+  unresolved: number;
+}
+=== END FILE: src/types/manga.ts ===

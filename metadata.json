@@ -1,0 +1,6 @@
+{
+  "name": "KomaTrack",
+  "description": "Offline-first Manga, Manhwa & Manhua library tracker with AniList & Jikan auto-categorization, comix.to CSV import/export, GitHub Gist cloud sync, and GitHub Releases updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

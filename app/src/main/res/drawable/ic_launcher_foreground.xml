@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top-left tall Manga panel (Indigo to Pink gradient) -->
+    <path android:pathData="M29,25 L47,25 Q51,25 51,29 L51,55 Q51,59 47,59 L29,59 Q25,59 25,55 L25,29 Q25,25 29,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="25"
+                android:startY="25"
+                android:endX="51"
+                android:endY="59"
+                android:type="linear">
+                <item android:color="#6366F1" android:offset="0.0" />
+                <item android:color="#EC4899" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top-right short panel (Manga Indigo accent) -->
+    <path
+        android:fillColor="#272732"
+        android:strokeColor="#6366F1"
+        android:strokeWidth="2.4"
+        android:pathData="M61,26.2 L79,26.2 Q81.8,26.2 81.8,29 L81.8,43 Q81.8,45.8 79,45.8 L61,45.8 Q58.2,45.8 58.2,43 L58.2,29 Q58.2,26.2 61,26.2 Z" />
+
+    <!-- Bottom-left short panel (Manhwa Sky accent) -->
+    <path
+        android:fillColor="#272732"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:pathData="M29,66.2 L47,66.2 Q49.8,66.2 49.8,69 L49.8,79 Q49.8,81.8 47,81.8 L29,81.8 Q26.2,81.8 26.2,79 L26.2,69 Q26.2,66.2 29,66.2 Z" />
+
+    <!-- Bottom-right tall panel (Manhua Amber accent) -->
+    <path
+        android:fillColor="#272732"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.4"
+        android:pathData="M61,53.2 L79,53.2 Q81.8,53.2 81.8,56 L81.8,79 Q81.8,81.8 79,81.8 L61,81.8 Q58.2,81.8 58.2,79 L58.2,56 Q58.2,53.2 61,53.2 Z" />
+</vector>
