@@ -43,6 +43,7 @@ class GithubUpdaterService(private val client: OkHttpClient) {
                 v.trim()
                     .removePrefix("v")
                     .removePrefix("V")
+                    .removePrefix("-")
                     .substringBefore("-")
                     .split(".")
                     .map { part -> part.filter { it.isDigit() }.toIntOrNull() ?: 0 }
@@ -80,7 +81,7 @@ class GithubUpdaterService(private val client: OkHttpClient) {
                 val body = response.body?.string().orEmpty()
                 val data = JSONObject(body)
                 val tagName = data.optString("tag_name").trim()
-                val version = tagName.removePrefix("v").removePrefix("V")
+                val version = tagName.removePrefix("v").removePrefix("V").removePrefix("-")
                 val changelog = data.optString("body").trim().ifBlank { "Bug fixes and improvements." }
                 val releasePageUrl = data.optString("html_url").trim()
                 val publishedAt = data.optString("published_at").takeIf { it.isNotBlank() }
