@@ -1,5 +1,8 @@
 package com.example.data.service
 
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
 import com.example.model.AppReleaseInfo
 import com.example.model.AppVersionConfig
 import com.example.model.UpdateCheckState
@@ -8,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 
 class GithubUpdaterService(private val client: OkHttpClient) {
 
@@ -17,6 +21,22 @@ class GithubUpdaterService(private val client: OkHttpClient) {
             get() = AppVersionConfig.APP_VERSION
         val APP_BUILD: Int
             get() = AppVersionConfig.APP_BUILD
+
+        fun fileProviderAuthority(context: Context): String =
+            "${context.packageName}.fileprovider"
+
+        fun buildApkInstallIntent(context: Context, apkFile: File): Intent {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                fileProviderAuthority(context),
+                apkFile
+            )
+            return Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
 
         fun isNewerSemVer(remote: String, current: String): Boolean {
             fun parse(v: String): List<Int> =
