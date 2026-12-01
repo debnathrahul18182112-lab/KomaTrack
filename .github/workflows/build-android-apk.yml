@@ -5,6 +5,8 @@ on:
     branches: ['main']
     tags: ['v*']
   workflow_dispatch:
+  schedule:
+    - cron: '0 0 */5 * *'
 
 permissions:
   contents: write
@@ -16,13 +18,47 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache Persistent Signing Keystore (Zero-Secret)
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: komatrack-persistent-signing-keystore-v1
+
+      - name: Ensure Persistent Debug Keystore
+        run: |
+          if [ -f "debug.keystore" ]; then
+            echo "Restored persistent debug.keystore from GitHub Actions cache."
+          elif [ -f "debug.keystore.base64" ]; then
+            echo "Initializing persistent debug.keystore from debug.keystore.base64."
+            base64 --decode debug.keystore.base64 > debug.keystore
+          else
+            echo "Generating new persistent debug.keystore (will be cached for all future builds)."
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KomaTrack,O=KomaTrack,C=US"
+          fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA256:|Valid from:" || true
+
+      - name: Keep-Alive Complete (Scheduled Run)
+        if: github.event_name == 'schedule'
+        run: echo "5-day keep-alive complete — persistent signing keystore cache refreshed."
+
       - name: Setup Java 21
+        if: github.event_name != 'schedule'
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Cache Gradle Distribution & Dependencies
+        if: github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: |
@@ -34,6 +70,7 @@ jobs:
             gradle-9.3.1-
 
       - name: Install Gradle 9.3.1
+        if: github.event_name != 'schedule'
         run: |
           if [ ! -x "$HOME/gradle-9.3.1/bin/gradle" ]; then
             curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
@@ -43,6 +80,7 @@ jobs:
           echo "$HOME/gradle-9.3.1/bin" >> "$GITHUB_PATH"
 
       - name: Accept Android SDK Licenses
+        if: github.event_name != 'schedule'
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           mkdir -p "$SDK_DIR/licenses"
@@ -52,23 +90,8 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare Debug Keystore (Zero Secrets Needed)
-        run: |
-          if [ -f "debug.keystore.base64" ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
       - name: Resolve Version Name & Version Code
+        if: github.event_name != 'schedule'
         id: version
         run: |
           GRADLE_VER=$(sed -nE 's/.*versionName.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
@@ -80,7 +103,7 @@ jobs:
             VER="${VER#-}"
             TAG="${RAW_TAG}"
           else
-            VER="${GRADLE_VER:-1.2.1}"
+            VER="${GRADLE_VER:-1.2.2}"
             TAG="v${VER}"
           fi
 
@@ -97,6 +120,7 @@ jobs:
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK
+        if: github.event_name != 'schedule'
         run: |
           gradle assembleDebug \
             -PversionName="${{ steps.version.outputs.name }}" \
@@ -105,6 +129,7 @@ jobs:
             --stacktrace
 
       - name: Prepare Direct APK (No Zip)
+        if: github.event_name != 'schedule'
         id: apk
         run: |
           APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
@@ -115,6 +140,7 @@ jobs:
           echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Publish Direct APK to GitHub Release
+        if: github.event_name != 'schedule'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
