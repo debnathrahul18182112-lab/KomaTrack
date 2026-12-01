@@ -29,7 +29,6 @@ class LibraryRepository(
     }
 
     val gistConfigFlow: Flow<GistSyncConfig> = settingsDataStore.gistConfigFlow
-    val githubRepoFlow: Flow<String> = settingsDataStore.githubRepoFlow
 
     suspend fun getAllItemsOnce(): List<MangaItem> =
         mangaDao.getAllOnce().map { it.toDomain() }
@@ -82,10 +81,6 @@ class LibraryRepository(
     fun mergeCloudAndLocal(localItems: List<MangaItem>, remoteItems: List<MangaItem>): List<MangaItem> =
         gistSyncService.mergeCloudAndLocal(localItems, remoteItems)
 
-    suspend fun getGithubRepoOnce(): String = settingsDataStore.getGithubRepoOnce()
-
-    suspend fun saveGithubRepo(repo: String) = settingsDataStore.saveGithubRepo(repo)
-
-    suspend fun checkGithubUpdate(repo: String): UpdateCheckState =
-        updaterService.checkGithubUpdate(repo)
+    suspend fun checkGithubUpdate(): UpdateCheckState =
+        updaterService.checkGithubUpdate()
 }

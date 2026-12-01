@@ -396,9 +396,8 @@ fun KomaTrackScreen(
 
     if (showUpdateModal) {
         UpdateDialog(
-            savedRepo = state.githubRepo,
             updateState = state.updateState,
-            onCheckNow = { repo -> viewModel.checkForAppUpdates(repo) },
+            onCheckNow = { viewModel.checkForAppUpdates() },
             onOpenUrl = openExternalUrl,
             onDismiss = { showUpdateModal = false }
         )

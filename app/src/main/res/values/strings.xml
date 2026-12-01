@@ -43,7 +43,7 @@
     <string name="settings_section_app_updates">APP UPDATES</string>
     <string name="update_installed_version_title">Installed Version</string>
     <string name="update_repo_label">GitHub repo (owner/repo)</string>
-    <string name="update_repo_placeholder">your-username/your-komatrack-repo</string>
+    <string name="update_repo_locked_desc">Repository locked to official KomaTrack releases</string>
     <string name="update_check_now">Check for Updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_download_apk">Download &amp; Install Update</string>

@@ -53,7 +53,6 @@ data class LibraryUiState(
     val gistConfig: GistSyncConfig = GistSyncConfig(),
     val cloudBusy: Boolean = false,
     val cloudStatus: String? = null,
-    val githubRepo: String = "",
     val updateState: UpdateCheckState = UpdateCheckState.Idle
 )
 
@@ -114,10 +113,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val metaBundleFlow = combine(
         hydratedFlow,
         repository.gistConfigFlow,
-        repository.githubRepoFlow,
         updateStateFlow
-    ) { hydrated, gist, repo, update ->
-        MetaBundle(hydrated, gist, repo, update)
+    ) { hydrated, gist, update ->
+        MetaBundle(hydrated, gist, update)
     }
 
     val uiState: StateFlow<LibraryUiState> = combine(
@@ -186,7 +184,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             gistConfig = meta.gistConfig,
             cloudBusy = status.cloudBusy,
             cloudStatus = status.cloudStatus,
-            githubRepo = meta.githubRepo,
             updateState = meta.updateState
         )
     }.stateIn(
@@ -201,13 +198,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             hydratedFlow.value = true
 
             if (networkMonitor.isCurrentlyOnline()) {
-                // Silent GitHub Releases check on launch if repo is configured
-                val savedRepo = repository.getGithubRepoOnce()
-                if (savedRepo.isNotBlank() && savedRepo.contains("/") && !savedRepo.contains("<")) {
-                    val result = repository.checkGithubUpdate(savedRepo)
-                    if (result is UpdateCheckState.Available) {
-                        updateStateFlow.value = result
-                    }
+                // Silent GitHub Releases check on launch against locked repository
+                val result = repository.checkGithubUpdate()
+                if (result is UpdateCheckState.Available) {
+                    updateStateFlow.value = result
                 }
 
                 // Auto-pull & merge from Private GitHub Gist on startup
@@ -402,11 +396,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun checkForAppUpdates(repo: String) {
+    fun checkForAppUpdates() {
         viewModelScope.launch {
-            repository.saveGithubRepo(repo)
             updateStateFlow.value = UpdateCheckState.Checking
-            updateStateFlow.value = repository.checkGithubUpdate(repo)
+            updateStateFlow.value = repository.checkGithubUpdate()
         }
     }
 
@@ -440,7 +433,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private data class MetaBundle(
         val hydrated: Boolean,
         val gistConfig: GistSyncConfig,
-        val githubRepo: String,
         val updateState: UpdateCheckState
     )
 }

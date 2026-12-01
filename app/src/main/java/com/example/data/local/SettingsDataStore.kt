@@ -24,7 +24,6 @@ class SettingsDataStore(private val context: Context) {
         val GIST_ID = stringPreferencesKey("gist_id")
         val GIST_AUTO_SYNC = booleanPreferencesKey("gist_auto_sync")
         val GIST_LAST_SYNCED_AT = longPreferencesKey("gist_last_synced_at")
-        val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
 
     val gistConfigFlow: Flow<GistSyncConfig> = context.komaPrefsDataStore.data.map { prefs ->
@@ -36,13 +35,7 @@ class SettingsDataStore(private val context: Context) {
         )
     }
 
-    val githubRepoFlow: Flow<String> = context.komaPrefsDataStore.data.map { prefs ->
-        prefs[Keys.GITHUB_REPO] ?: ""
-    }
-
     suspend fun getGistConfigOnce(): GistSyncConfig = gistConfigFlow.first()
-
-    suspend fun getGithubRepoOnce(): String = githubRepoFlow.first()
 
     suspend fun saveGistConfig(config: GistSyncConfig) {
         context.komaPrefsDataStore.edit { prefs ->
@@ -54,12 +47,6 @@ class SettingsDataStore(private val context: Context) {
             } else {
                 prefs.remove(Keys.GIST_LAST_SYNCED_AT)
             }
-        }
-    }
-
-    suspend fun saveGithubRepo(repo: String) {
-        context.komaPrefsDataStore.edit { prefs ->
-            prefs[Keys.GITHUB_REPO] = repo.trim()
         }
     }
 }

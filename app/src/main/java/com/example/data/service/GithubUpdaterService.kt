@@ -12,6 +12,7 @@ import org.json.JSONObject
 class GithubUpdaterService(private val client: OkHttpClient) {
 
     companion object {
+        const val GITHUB_REPO = "debnathrahul18182112-lab/KomaTrack"
         val APP_VERSION: String
             get() = AppVersionConfig.APP_VERSION
         val APP_BUILD: Int
@@ -38,17 +39,10 @@ class GithubUpdaterService(private val client: OkHttpClient) {
         }
     }
 
-    suspend fun checkGithubUpdate(repoInput: String): UpdateCheckState = withContext(Dispatchers.IO) {
-        val repo = repoInput.trim()
-        if (repo.isEmpty() || repo.contains("<") || !repo.contains("/")) {
-            return@withContext UpdateCheckState.Error(
-                "Enter your GitHub repo (username/repo-name) to check for updates."
-            )
-        }
-
+    suspend fun checkGithubUpdate(): UpdateCheckState = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
-                .url("https://api.github.com/repos/$repo/releases/latest")
+                .url("https://api.github.com/repos/$GITHUB_REPO/releases/latest")
                 .header("Accept", "application/vnd.github+json")
                 .get()
                 .build()
