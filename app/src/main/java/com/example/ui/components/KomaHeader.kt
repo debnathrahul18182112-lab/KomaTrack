@@ -32,7 +32,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -240,8 +240,8 @@ fun KomaHeader(
                 )
 
                 HeaderActionButton(
-                    icon = Icons.Rounded.SystemUpdateAlt,
-                    contentDescription = stringResource(R.string.action_updates),
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.settings_modal_title),
                     highlighted = hasAppUpdate,
                     highlightBorder = Emerald500.copy(alpha = 0.55f),
                     highlightContainer = Emerald500.copy(alpha = 0.16f),

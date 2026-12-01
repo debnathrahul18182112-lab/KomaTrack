@@ -1,6 +1,7 @@
 package com.example.data.service
 
 import com.example.model.AppReleaseInfo
+import com.example.model.AppVersionConfig
 import com.example.model.UpdateCheckState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,7 +12,10 @@ import org.json.JSONObject
 class GithubUpdaterService(private val client: OkHttpClient) {
 
     companion object {
-        const val APP_VERSION = "1.0.0"
+        val APP_VERSION: String
+            get() = AppVersionConfig.APP_VERSION
+        val APP_BUILD: Int
+            get() = AppVersionConfig.APP_BUILD
 
         fun isNewerSemVer(remote: String, current: String): Boolean {
             fun parse(v: String): List<Int> =

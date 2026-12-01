@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,26 +11,27 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -49,23 +53,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
-import com.example.data.service.GithubUpdaterService
+import com.example.model.AppVersionConfig
 import com.example.model.UpdateCheckState
 import com.example.ui.theme.Amber300
 import com.example.ui.theme.Amber500
 import com.example.ui.theme.Emerald200
 import com.example.ui.theme.Emerald300
-import com.example.ui.theme.Emerald400
 import com.example.ui.theme.Emerald500
-import com.example.ui.theme.Indigo600
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.Surface900
 import com.example.ui.theme.Surface950
 import com.example.ui.theme.Zinc100
 import com.example.ui.theme.Zinc200
-import com.example.ui.theme.Zinc300
 import com.example.ui.theme.Zinc400
+import com.example.ui.theme.Zinc500
 import com.example.ui.theme.Zinc600
+import com.example.ui.theme.Zinc700
 import com.example.ui.theme.Zinc800
 
 @Composable
@@ -77,6 +80,7 @@ fun UpdateDialog(
     onDismiss: () -> Unit
 ) {
     var repo by remember(savedRepo) { mutableStateOf(savedRepo) }
+    val isChecking = updateState is UpdateCheckState.Checking
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -84,19 +88,20 @@ fun UpdateDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = Surface900,
+            color = Surface950,
             border = BorderStroke(1.dp, Zinc800),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .testTag("update_dialog")
+                .testTag("settings_updates_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Settings Modal Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,27 +109,19 @@ fun UpdateDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = null,
-                            tint = Emerald400,
-                            modifier = Modifier.size(22.dp)
+                            tint = Zinc200,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.update_modal_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Zinc100
-                            )
-                            Text(
-                                text = "Current version: v${GithubUpdaterService.APP_VERSION}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Zinc400
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.settings_modal_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Zinc100
+                        )
                     }
                     IconButton(
                         onClick = onDismiss,
@@ -141,221 +138,256 @@ fun UpdateDialog(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = stringResource(R.string.update_repo_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Zinc400
-                    )
-                    OutlinedTextField(
-                        value = repo,
-                        onValueChange = { repo = it },
-                        singleLine = true,
-                        placeholder = { Text("username/komatrack", color = Zinc600, fontSize = 12.sp) },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = MonoFontFamily,
-                            color = Zinc100
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Surface950,
-                            unfocusedContainerColor = Surface950,
-                            focusedBorderColor = Emerald500,
-                            unfocusedBorderColor = Zinc800,
-                            cursorColor = Emerald500
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("update_repo_input")
-                    )
-                }
+                // Uppercase APP UPDATES Section Header
+                Text(
+                    text = stringResource(R.string.settings_section_app_updates),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = Zinc500,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
 
-                when (updateState) {
-                    is UpdateCheckState.Available -> {
-                        val release = updateState.release
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = Emerald500.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Emerald500.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Update Available: v${release.version}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Emerald300
-                                    )
-                                    if (release.releasePageUrl.isNotBlank()) {
-                                        Row(
-                                            modifier = Modifier
-                                                .clickable { onOpenUrl(release.releasePageUrl) }
-                                                .padding(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.update_release_notes),
-                                                fontSize = 11.sp,
-                                                color = Emerald200,
-                                                textDecoration = TextDecoration.Underline
-                                            )
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                                contentDescription = null,
-                                                tint = Emerald200,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Text(
-                                    text = release.changelog,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Zinc200
-                                )
-
-                                Button(
-                                    onClick = { onOpenUrl(release.apkUrl) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Emerald500,
-                                        contentColor = Surface950
-                                    ),
-                                    contentPadding = PaddingValues(vertical = 12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("update_download_apk_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "${stringResource(R.string.update_download_apk)} (v${release.version})",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Text(
-                                    text = stringResource(R.string.update_keystore_note),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Emerald200.copy(alpha = 0.8f)
-                                )
-                            }
+                // Obsidian Dark Rounded-2xl APP UPDATES Card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Surface900,
+                    border = BorderStroke(1.dp, Zinc800),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_updates_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Installed Version Header + Subtitle
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.update_installed_version_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Zinc100
+                            )
+                            Text(
+                                text = "v${AppVersionConfig.APP_VERSION} (Build ${AppVersionConfig.APP_BUILD}) • GitHub Releases Auto-Updater",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Zinc400
+                            )
                         }
-                    }
 
-                    UpdateCheckState.UpToDate -> {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Surface950,
-                            border = BorderStroke(1.dp, Zinc800),
-                            modifier = Modifier.fillMaxWidth()
+                        // Outlined Rounded Input: GitHub repo (owner/repo)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.update_repo_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Zinc400
+                            )
+                            OutlinedTextField(
+                                value = repo,
+                                onValueChange = { repo = it },
+                                singleLine = true,
+                                placeholder = {
+                                    Text(
+                                        text = stringResource(R.string.update_repo_placeholder),
+                                        fontFamily = MonoFontFamily,
+                                        fontSize = 12.sp,
+                                        color = Zinc600
+                                    )
+                                },
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    color = Zinc100
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Surface950,
+                                    unfocusedContainerColor = Surface950,
+                                    focusedBorderColor = Zinc500,
+                                    unfocusedBorderColor = Zinc800,
+                                    cursorColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("update_repo_input")
+                            )
+                        }
+
+                        // Full-Width High-Contrast White Pill Button
+                        Button(
+                            onClick = { onCheckNow(repo) },
+                            enabled = !isChecking,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                                disabledContainerColor = Color.White.copy(alpha = 0.65f),
+                                disabledContentColor = Color.Black
+                            ),
+                            contentPadding = PaddingValues(vertical = 13.dp, horizontal = 20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("update_check_button")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = Emerald300,
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = Color.Black,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "You're on the latest version (v${GithubUpdaterService.APP_VERSION}).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Emerald300
+                                    text = stringResource(R.string.update_checking),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.InstallMobile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.update_check_now),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
-                    }
 
-                    is UpdateCheckState.Error -> {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Amber500.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Amber500.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
+                        // Expanded Update Available Panel
+                        AnimatedVisibility(
+                            visible = updateState is UpdateCheckState.Available,
+                            enter = expandVertically() + fadeIn()
                         ) {
-                            Text(
-                                text = updateState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Amber300,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                            )
+                            val available = updateState as? UpdateCheckState.Available ?: return@AnimatedVisibility
+                            val release = available.release
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Emerald500.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Emerald500.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Update Available: v${release.version}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Emerald300
+                                        )
+                                        if (release.releasePageUrl.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .clickable { onOpenUrl(release.releasePageUrl) }
+                                                    .padding(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.update_release_notes),
+                                                    fontSize = 11.sp,
+                                                    color = Emerald200,
+                                                    textDecoration = TextDecoration.Underline
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                    contentDescription = null,
+                                                    tint = Emerald200,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = release.changelog,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Zinc200
+                                    )
+
+                                    Button(
+                                        onClick = { onOpenUrl(release.apkUrl) },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Emerald500,
+                                            contentColor = Surface950
+                                        ),
+                                        contentPadding = PaddingValues(vertical = 12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("update_download_apk_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Spacer(Modifier.width(7.dp))
+                                        Text(
+                                            text = stringResource(R.string.update_download_apk),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
 
-                    UpdateCheckState.Idle, UpdateCheckState.Checking -> Unit
-                }
+                        // Up-to-date State
+                        if (updateState is UpdateCheckState.UpToDate) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Surface950,
+                                border = BorderStroke(1.dp, Zinc700),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("update_up_to_date_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Emerald300,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${stringResource(R.string.update_up_to_date)} (v${AppVersionConfig.APP_VERSION})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Emerald300
+                                    )
+                                }
+                            }
+                        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Zinc800),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Zinc300),
-                        modifier = Modifier.testTag("update_dismiss_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_close),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val checking = updateState is UpdateCheckState.Checking
-                    Button(
-                        onClick = { onCheckNow(repo) },
-                        enabled = !checking,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Indigo600,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.testTag("update_check_button")
-                    ) {
-                        if (checking) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.update_checking),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(R.string.update_check_now),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        // Error State
+                        if (updateState is UpdateCheckState.Error) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Amber500.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Amber500.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = updateState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Amber300,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
                         }
                     }
                 }

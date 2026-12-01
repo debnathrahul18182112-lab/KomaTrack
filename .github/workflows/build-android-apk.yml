@@ -1,4 +1,4 @@
-name: Build & Release Android APK (Persistent Signing)
+name: Build & Release Android APK
 
 on:
   push:
@@ -22,22 +22,41 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK & Accept Licenses
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses & Pre-install SDK 36.1
-        run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36.1" "build-tools;36.0.0" || true
-
-      - name: Setup Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Gradle Distribution & Dependencies
+        uses: actions/cache@v4
         with:
-          gradle-version: '9.3.1'
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/gradle-9.3.1
+          key: gradle-9.3.1-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            gradle-9.3.1-
 
-      - name: Ensure Debug Keystore Exists
+      - name: Install Gradle 9.3.1
         run: |
-          if [ ! -f "debug.keystore" ]; then
+          if [ ! -x "$HOME/gradle-9.3.1/bin/gradle" ]; then
+            curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d "$HOME"
+            rm -f /tmp/gradle.zip
+          fi
+          echo "$HOME/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af4178b1185d1a37fbf41ea5269c55" > "$SDK_DIR/licenses/android-sdk-license"
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare Debug Keystore (Zero Secrets Needed)
+        run: |
+          if [ -f "debug.keystore.base64" ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          elif [ ! -f "debug.keystore" ]; then
             keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
@@ -49,39 +68,30 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Decode Release Keystore (if KEYSTORE_BASE64 is set)
-        id: signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      - name: Resolve Version Name & Build Number
+        id: version
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-            echo "signed=true" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
           else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            VER="1.1.0"
           fi
+          echo "name=${VER}" >> "$GITHUB_OUTPUT"
+          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Build Signed Release APK
-        if: steps.signing.outputs.signed == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --no-configuration-cache --stacktrace
-
-      - name: Build Debug APK (Fallback when no keystore secret is set)
-        if: steps.signing.outputs.signed != 'true'
-        run: gradle assembleDebug --no-configuration-cache --stacktrace
+      - name: Build Debug APK
+        run: |
+          gradle assembleDebug \
+            -PversionName="${{ steps.version.outputs.name }}" \
+            -PversionCode="${{ steps.version.outputs.code }}" \
+            --no-configuration-cache \
+            --stacktrace
 
       - name: Locate Built APK
         id: apk
         run: |
-          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          else
-            APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          fi
-          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
+          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "path=${APK_PATH}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
