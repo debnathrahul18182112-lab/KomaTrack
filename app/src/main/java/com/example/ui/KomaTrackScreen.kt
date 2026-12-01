@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.local.LibraryTabEntity
+import com.example.model.DEFAULT_TAB_NAME
+import com.example.model.ImportTarget
 import com.example.model.MangaItem
 import com.example.model.UpdateCheckState
 import com.example.ui.components.CloudSyncDialog
@@ -55,6 +58,8 @@ import com.example.ui.components.EditMangaDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FilterAndSearchSection
 import com.example.ui.components.KomaHeader
+import com.example.ui.components.LibraryTabsBar
+import com.example.ui.components.ManageTabDialog
 import com.example.ui.components.MangaCard
 import com.example.ui.components.PasteImportDialog
 import com.example.ui.components.SyncProgressBanner
@@ -68,14 +73,17 @@ import com.example.ui.theme.Surface950
 import com.example.ui.theme.Zinc500
 import com.example.ui.theme.Zinc800
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private sealed interface EditModalTarget {
     data object Hidden : EditModalTarget
     data object CreateNew : EditModalTarget
     data class EditExisting(val item: MangaItem) : EditModalTarget
+}
+
+private sealed interface TabModalTarget {
+    data object Hidden : TabModalTarget
+    data object CreateNew : TabModalTarget
+    data class ManageExisting(val tab: LibraryTabEntity) : TabModalTarget
 }
 
 @Composable
@@ -91,22 +99,26 @@ fun KomaTrackScreen(
     var showCloudModal by remember { mutableStateOf(false) }
     var showUpdateModal by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<EditModalTarget>(EditModalTarget.Hidden) }
+    var tabModalTarget by remember { mutableStateOf<TabModalTarget>(TabModalTarget.Hidden) }
+    var pendingFileImportTarget by remember { mutableStateOf<ImportTarget?>(null) }
 
-    val openCsvLauncher = rememberLauncherForActivityResult(
+    val openImportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
+        val target = pendingFileImportTarget ?: ImportTarget.ExistingTab(state.activeTabId)
+        pendingFileImportTarget = null
         if (uri != null) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.onSuccess { text ->
                 if (!text.isNullOrBlank()) {
-                    viewModel.importCsvText(text)
+                    viewModel.importText(text, target)
                 } else {
                     scope.launch { snackbarHostState.showSnackbar("Selected file is empty.") }
                 }
             }.onFailure { err ->
                 scope.launch {
-                    snackbarHostState.showSnackbar(err.message ?: "Could not read CSV file.")
+                    snackbarHostState.showSnackbar(err.message ?: "Could not read selected file.")
                 }
             }
         }
@@ -120,7 +132,10 @@ fun KomaTrackScreen(
                 val csv = viewModel.buildExportCsv()
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
             }.onSuccess {
-                scope.launch { snackbarHostState.showSnackbar("Exported library CSV successfully.") }
+                val tabLabel = state.activeTab?.name ?: DEFAULT_TAB_NAME
+                scope.launch {
+                    snackbarHostState.showSnackbar("Exported \"$tabLabel\" CSV successfully.")
+                }
             }.onFailure { err ->
                 scope.launch {
                     snackbarHostState.showSnackbar(err.message ?: "Failed to save CSV file.")
@@ -157,25 +172,37 @@ fun KomaTrackScreen(
             )
         },
         topBar = {
-            KomaHeader(
-                totalCount = state.allItems.size,
-                isSyncing = state.syncProgress.active,
-                isOnline = state.isOnline,
-                cloudConnected = state.gistConfig.isConfigured,
-                hasAppUpdate = state.updateState is UpdateCheckState.Available,
-                onOpenImportModal = { showImportModal = true },
-                onOpenCloudModal = {
-                    viewModel.clearCloudStatus()
-                    showCloudModal = true
-                },
-                onOpenUpdateModal = { showUpdateModal = true },
-                onExportCsv = {
-                    val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                    createCsvLauncher.launch("manga-list-$dateStamp.csv")
-                },
-                onResyncUnknowns = { viewModel.resyncUnknowns() },
-                onAddNew = { editTarget = EditModalTarget.CreateNew }
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                KomaHeader(
+                    totalCount = state.allItems.size,
+                    isSyncing = state.syncProgress.active,
+                    isOnline = state.isOnline,
+                    cloudConnected = state.gistConfig.isConfigured,
+                    hasAppUpdate = state.updateState is UpdateCheckState.Available,
+                    onOpenImportModal = { showImportModal = true },
+                    onOpenCloudModal = {
+                        viewModel.clearCloudStatus()
+                        showCloudModal = true
+                    },
+                    onOpenUpdateModal = { showUpdateModal = true },
+                    onExportCsv = {
+                        createCsvLauncher.launch(viewModel.buildExportFilename())
+                    },
+                    onResyncUnknowns = { viewModel.resyncUnknowns() },
+                    onAddNew = { editTarget = EditModalTarget.CreateNew }
+                )
+
+                if (state.tabs.isNotEmpty()) {
+                    LibraryTabsBar(
+                        tabs = state.tabs,
+                        activeTabId = state.activeTabId,
+                        tabItemCounts = state.tabItemCounts,
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onManageTab = { tab -> tabModalTarget = TabModalTarget.ManageExisting(tab) },
+                        onCreateTab = { tabModalTarget = TabModalTarget.CreateNew }
+                    )
+                }
+            }
         }
     ) { innerPadding ->
         BoxWithConstraints(
@@ -310,6 +337,8 @@ fun KomaTrackScreen(
                 } else if (state.allItems.isEmpty()) {
                     item(span = { GridItemSpan(columns) }, key = "empty_state") {
                         EmptyStateCard(
+                            activeTabName = state.activeTab?.name ?: DEFAULT_TAB_NAME,
+                            activeTabDescription = state.activeTab?.description.orEmpty(),
                             onOpenImportModal = { showImportModal = true },
                             onLoadSample = { viewModel.loadSampleList() }
                         )
@@ -374,10 +403,15 @@ fun KomaTrackScreen(
     // Modals
     if (showImportModal) {
         PasteImportDialog(
+            tabs = state.tabs,
+            activeTabId = state.activeTabId,
             onDismiss = { showImportModal = false },
-            onImportText = { csv -> viewModel.importCsvText(csv) },
-            onPickCsvFile = {
-                openCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
+            onImportText = { rawText, target -> viewModel.importText(rawText, target) },
+            onPickFile = { target ->
+                pendingFileImportTarget = target
+                openImportFileLauncher.launch(
+                    arrayOf("text/csv", "text/comma-separated-values", "application/json", "text/plain", "*/*")
+                )
             }
         )
     }
@@ -408,6 +442,7 @@ fun KomaTrackScreen(
         EditModalTarget.CreateNew -> {
             EditMangaDialog(
                 item = null,
+                activeTabId = state.activeTabId,
                 onDismiss = { editTarget = EditModalTarget.Hidden },
                 onSave = { viewModel.saveItem(it) },
                 onDelete = {}
@@ -416,9 +451,40 @@ fun KomaTrackScreen(
         is EditModalTarget.EditExisting -> {
             EditMangaDialog(
                 item = target.item,
+                activeTabId = state.activeTabId,
                 onDismiss = { editTarget = EditModalTarget.Hidden },
                 onSave = { viewModel.saveItem(it) },
                 onDelete = { viewModel.deleteItem(it) }
+            )
+        }
+    }
+
+    when (val target = tabModalTarget) {
+        TabModalTarget.Hidden -> Unit
+        TabModalTarget.CreateNew -> {
+            ManageTabDialog(
+                tab = null,
+                itemCount = 0,
+                canDelete = false,
+                fallbackTab = null,
+                onDismiss = { tabModalTarget = TabModalTarget.Hidden },
+                onCreateTab = { name, desc -> viewModel.createTab(name, desc) },
+                onUpdateTab = { _, _, _ -> },
+                onDeleteTab = { _, _ -> }
+            )
+        }
+        is TabModalTarget.ManageExisting -> {
+            val tabToManage = target.tab
+            val fallbackTab = state.tabs.firstOrNull { it.id != tabToManage.id }
+            ManageTabDialog(
+                tab = tabToManage,
+                itemCount = state.tabItemCounts[tabToManage.id] ?: 0,
+                canDelete = state.tabs.size > 1,
+                fallbackTab = fallbackTab,
+                onDismiss = { tabModalTarget = TabModalTarget.Hidden },
+                onCreateTab = { _, _ -> },
+                onUpdateTab = { id, name, desc -> viewModel.updateTab(id, name, desc) },
+                onDeleteTab = { id, moveTarget -> viewModel.deleteTab(id, moveTarget) }
             )
         }
     }

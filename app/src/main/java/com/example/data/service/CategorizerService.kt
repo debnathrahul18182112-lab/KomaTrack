@@ -1,6 +1,7 @@
 package com.example.data.service
 
 import com.example.model.CsvRow
+import com.example.model.DEFAULT_TAB_ID
 import com.example.model.MangaItem
 import com.example.model.OriginCategory
 import com.example.model.SyncPhase
@@ -19,31 +20,34 @@ class CategorizerService(
     private fun normalizeKey(title: String): String =
         title.trim().lowercase().replace(Regex("\\s+"), " ")
 
-    private fun makeId(row: CsvRow): String {
+    private fun makeId(row: CsvRow, tabId: String): String {
+        val prefix = if (tabId == DEFAULT_TAB_ID) "" else "${tabId}__"
         val alId = CsvService.extractAniListId(row.urlAl)
-        if (alId != null) return "al_$alId"
+        if (alId != null) return "${prefix}al_$alId"
         val malId = CsvService.extractMalId(row.urlMal)
-        if (malId != null) return "mal_$malId"
+        if (malId != null) return "${prefix}mal_$malId"
         val slug = normalizeKey(row.title)
             .replace(Regex("[^a-z0-9]"), "_")
             .take(48)
         val suffix = UUID.randomUUID().toString().take(4)
-        return "title_${slug}_$suffix"
+        return "${prefix}title_${slug}_$suffix"
     }
 
     /**
-     * Merges imported CSV rows with existing local library items,
-     * preserving manual category overrides and previously cached covers.
+     * Merges imported CSV/JSON rows strictly into the target tab's existing items,
+     * preserving manual category overrides, cached covers, and complete tab isolation.
      */
     fun mergeCsvRowsWithLibrary(
         rows: List<CsvRow>,
-        existing: List<MangaItem>
+        existingInTab: List<MangaItem>,
+        tabId: String = DEFAULT_TAB_ID
     ): List<MangaItem> {
+        val scopedExisting = existingInTab.filter { it.tabId == tabId }
         val byAl = mutableMapOf<Int, MangaItem>()
         val byMal = mutableMapOf<Int, MangaItem>()
         val byTitle = mutableMapOf<String, MangaItem>()
 
-        for (item in existing) {
+        for (item in scopedExisting) {
             item.anilistId?.let { byAl[it] = item }
             item.malId?.let { byMal[it] = item }
             byTitle[normalizeKey(item.title)] = item
@@ -52,7 +56,7 @@ class CategorizerService(
         val now = System.currentTimeMillis()
         val mergedMap = LinkedHashMap<String, MangaItem>()
 
-        for (item in existing) {
+        for (item in scopedExisting) {
             mergedMap[item.id] = item
         }
 
@@ -64,10 +68,26 @@ class CategorizerService(
                 ?: byTitle[normalizeKey(row.title)]
 
             if (prev != null) {
+                val updatedCategory = if (
+                    !prev.isManualCategory &&
+                    prev.category == OriginCategory.UNKNOWN &&
+                    row.categoryHint != null
+                ) {
+                    row.categoryHint
+                } else {
+                    prev.category
+                }
+                val keepManual = prev.isManualCategory ||
+                    updatedCategory == OriginCategory.ANIME ||
+                    updatedCategory == OriginCategory.OTHER
+
                 mergedMap[prev.id] = prev.copy(
+                    tabId = tabId,
                     title = row.title,
                     chapter = row.chapter,
                     folder = row.folder,
+                    category = updatedCategory,
+                    isManualCategory = keepManual,
                     urlMal = row.urlMal.ifBlank { prev.urlMal },
                     urlAl = row.urlAl.ifBlank { prev.urlAl },
                     urlMu = row.urlMu.ifBlank { prev.urlMu },
@@ -76,16 +96,19 @@ class CategorizerService(
                     updatedAt = now
                 )
             } else {
-                val id = makeId(row)
+                val id = makeId(row, tabId)
                 val initialCategory = row.categoryHint ?: OriginCategory.UNKNOWN
+                val lockNonMangaHint = initialCategory == OriginCategory.ANIME ||
+                    initialCategory == OriginCategory.OTHER
                 mergedMap[id] = MangaItem(
                     id = id,
+                    tabId = tabId,
                     title = row.title,
                     chapter = row.chapter,
                     totalChapters = null,
                     folder = row.folder,
                     category = initialCategory,
-                    isManualCategory = false,
+                    isManualCategory = lockNonMangaHint,
                     urlMal = row.urlMal,
                     urlAl = row.urlAl,
                     urlMu = row.urlMu,
@@ -118,8 +141,13 @@ class CategorizerService(
         val indexById = working.withIndex().associate { it.value.id to it.index }
 
         val targetIds = working.filter { item ->
-            if (!onlyUnknownOrMissingCover) true
-            else (!item.isManualCategory && item.category == OriginCategory.UNKNOWN) || item.coverUrl.isBlank()
+            if (item.category == OriginCategory.ANIME || item.category == OriginCategory.OTHER) {
+                false
+            } else if (!onlyUnknownOrMissingCover) {
+                true
+            } else {
+                (!item.isManualCategory && item.category == OriginCategory.UNKNOWN) || item.coverUrl.isBlank()
+            }
         }.map { it.id }
 
         if (targetIds.isEmpty()) {

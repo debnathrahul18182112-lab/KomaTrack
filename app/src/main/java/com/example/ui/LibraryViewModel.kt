@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.KomaTrackDatabase
+import com.example.data.local.LibraryTabEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.repository.LibraryRepository
 import com.example.data.service.AniListService
@@ -14,24 +15,35 @@ import com.example.data.service.GithubUpdaterService
 import com.example.data.service.JikanService
 import com.example.data.service.NetworkMonitor
 import com.example.model.CategoryFilter
+import com.example.model.DEFAULT_TAB_ID
+import com.example.model.DEFAULT_TAB_NAME
 import com.example.model.FolderFilter
 import com.example.model.FolderType
 import com.example.model.GistSyncConfig
+import com.example.model.ImportTarget
 import com.example.model.MangaItem
 import com.example.model.OriginCategory
 import com.example.model.SortOption
 import com.example.model.SyncPhase
 import com.example.model.SyncProgress
 import com.example.model.UpdateCheckState
+import com.example.model.sanitizeTabFilename
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -39,6 +51,10 @@ import kotlin.math.max
 
 data class LibraryUiState(
     val hydrated: Boolean = false,
+    val tabs: List<LibraryTabEntity> = emptyList(),
+    val activeTabId: String = DEFAULT_TAB_ID,
+    val activeTab: LibraryTabEntity? = null,
+    val tabItemCounts: Map<String, Int> = emptyMap(),
     val allItems: List<MangaItem> = emptyList(),
     val visibleItems: List<MangaItem> = emptyList(),
     val selectedCategory: CategoryFilter = CategoryFilter.ALL,
@@ -56,6 +72,7 @@ data class LibraryUiState(
     val updateState: UpdateCheckState = UpdateCheckState.Idle
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val okHttpClient = OkHttpClient.Builder()
@@ -65,9 +82,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         .build()
 
     private val networkMonitor = NetworkMonitor(application)
+    private val database = KomaTrackDatabase.getInstance(application)
 
     private val repository = LibraryRepository(
-        mangaDao = KomaTrackDatabase.getInstance(application).mangaDao(),
+        mangaDao = database.mangaDao(),
+        libraryTabDao = database.libraryTabDao(),
         settingsDataStore = SettingsDataStore(application),
         categorizerService = CategorizerService(
             aniListService = AniListService(okHttpClient),
@@ -90,6 +109,29 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private var syncJob: Job? = null
     private var autoPushJob: Job? = null
+
+    private val tabWorkspaceFlow = combine(
+        repository.tabsFlow,
+        repository.activeTabIdFlow,
+        repository.itemsFlow
+    ) { dbTabs, storedActiveId, allGlobalItems ->
+        val safeTabs = if (dbTabs.isEmpty()) listOf(LibraryTabEntity.defaultMain()) else dbTabs
+        val effectiveActiveTab = safeTabs.firstOrNull { it.id == storedActiveId } ?: safeTabs.first()
+        val countsByTab = allGlobalItems.groupingBy { it.tabId.ifBlank { DEFAULT_TAB_ID } }.eachCount()
+        TabWorkspaceBundle(
+            tabs = safeTabs,
+            activeTabId = effectiveActiveTab.id,
+            activeTab = effectiveActiveTab,
+            tabItemCounts = countsByTab
+        )
+    }
+
+    private val activeTabItemsFlow = tabWorkspaceFlow
+        .map { it.activeTabId }
+        .distinctUntilChanged()
+        .flatMapLatest { tabId ->
+            repository.observeItemsForTab(tabId)
+        }
 
     private val filterBundleFlow = combine(
         selectedCategoryFlow,
@@ -119,11 +161,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     val uiState: StateFlow<LibraryUiState> = combine(
-        repository.itemsFlow,
+        tabWorkspaceFlow,
+        activeTabItemsFlow,
         filterBundleFlow,
         statusBundleFlow,
         metaBundleFlow
-    ) { items, filters, status, meta ->
+    ) { workspace, items, filters, status, meta ->
         val categoryScopedByFolder = if (filters.folder == FolderFilter.ALL) {
             items
         } else {
@@ -134,6 +177,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             CategoryFilter.MANGA to categoryScopedByFolder.count { it.category == OriginCategory.MANGA },
             CategoryFilter.MANHWA to categoryScopedByFolder.count { it.category == OriginCategory.MANHWA },
             CategoryFilter.MANHUA to categoryScopedByFolder.count { it.category == OriginCategory.MANHUA },
+            CategoryFilter.ANIME to categoryScopedByFolder.count { it.category == OriginCategory.ANIME },
+            CategoryFilter.OTHER to categoryScopedByFolder.count { it.category == OriginCategory.OTHER },
             CategoryFilter.UNKNOWN to categoryScopedByFolder.count { it.category == OriginCategory.UNKNOWN }
         )
 
@@ -170,6 +215,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
         LibraryUiState(
             hydrated = meta.hydrated,
+            tabs = workspace.tabs,
+            activeTabId = workspace.activeTabId,
+            activeTab = workspace.activeTab,
+            tabItemCounts = workspace.tabItemCounts,
             allItems = items,
             visibleItems = sorted,
             selectedCategory = filters.category,
@@ -194,7 +243,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         viewModelScope.launch {
-            val loaded = repository.getAllItemsOnce()
+            val existingTabs = repository.ensureDefaultTabExists()
+            val storedTabId = repository.getActiveTabIdOnce()
+            if (existingTabs.none { it.id == storedTabId }) {
+                repository.setActiveTabId(existingTabs.first().id)
+            }
+            val loadedItems = repository.getAllItemsOnce()
             hydratedFlow.value = true
 
             if (networkMonitor.isCurrentlyOnline()) {
@@ -204,16 +258,72 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     updateStateFlow.value = result
                 }
 
-                // Auto-pull & merge from Private GitHub Gist on startup
+                // Auto-pull & merge tabs + items from Private GitHub Gist on startup
                 val cfg = repository.getGistConfigOnce()
                 if (cfg.autoSync && cfg.token.isNotBlank() && cfg.gistId.isNotBlank()) {
                     runCatching {
                         val pull = repository.pullFromGist(cfg)
-                        val merged = repository.mergeCloudAndLocal(loaded, pull.items)
-                        repository.saveAllItems(merged)
+                        val mergedItems = repository.mergeCloudAndLocal(loadedItems, pull.items)
+                        val mergedTabs = repository.mergeCloudAndLocalTabs(
+                            localTabs = existingTabs,
+                            remoteTabs = pull.tabs,
+                            mergedItems = mergedItems
+                        )
+                        repository.saveAllTabs(mergedTabs)
+                        repository.saveAllItems(mergedItems)
                     }
                 }
             }
+        }
+    }
+
+    fun selectTab(tabId: String) {
+        if (tabId == uiState.value.activeTabId) return
+        viewModelScope.launch {
+            repository.setActiveTabId(tabId)
+            selectedCategoryFlow.value = CategoryFilter.ALL
+            selectedFolderFlow.value = FolderFilter.ALL
+            searchQueryFlow.value = ""
+        }
+    }
+
+    fun createTab(name: String, description: String) {
+        viewModelScope.launch {
+            val created = repository.createTab(name = name, description = description)
+            repository.setActiveTabId(created.id)
+            selectedCategoryFlow.value = CategoryFilter.ALL
+            selectedFolderFlow.value = FolderFilter.ALL
+            searchQueryFlow.value = ""
+            scheduleAutoPush()
+        }
+    }
+
+    fun updateTab(id: String, name: String, description: String) {
+        viewModelScope.launch {
+            repository.updateTabDetails(id = id, name = name, description = description)
+            scheduleAutoPush()
+        }
+    }
+
+    fun deleteTab(tabId: String, moveItemsToTabId: String?) {
+        viewModelScope.launch {
+            val tabsBefore = repository.getAllTabsOnce()
+            if (tabsBefore.size <= 1) return@launch
+
+            val nextActiveId = if (uiState.value.activeTabId == tabId) {
+                moveItemsToTabId
+                    ?: tabsBefore.firstOrNull { it.id != tabId }?.id
+                    ?: DEFAULT_TAB_ID
+            } else {
+                uiState.value.activeTabId
+            }
+
+            repository.deleteTab(tabId = tabId, moveItemsToTabId = moveItemsToTabId)
+            repository.setActiveTabId(nextActiveId)
+            selectedCategoryFlow.value = CategoryFilter.ALL
+            selectedFolderFlow.value = FolderFilter.ALL
+            searchQueryFlow.value = ""
+            scheduleAutoPush()
         }
     }
 
@@ -250,51 +360,87 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun importCsvText(csvText: String) {
+        importText(csvText, ImportTarget.ExistingTab(uiState.value.activeTabId))
+    }
+
+    fun importText(rawText: String, target: ImportTarget) {
         errorMessageFlow.value = null
         viewModelScope.launch {
             try {
                 syncProgressFlow.value = SyncProgress(
                     active = true,
                     phase = SyncPhase.PARSING,
-                    message = "Parsing CSV rows…"
+                    message = "Parsing imported entries…"
                 )
-                val rows = CsvService.parseReadingListCsv(csvText)
+                val rows = CsvService.parseImportText(rawText)
                 if (rows.isEmpty()) {
                     syncProgressFlow.value = SyncProgress()
-                    errorMessageFlow.value = "No valid rows found in the CSV text."
+                    errorMessageFlow.value = "No valid rows found in the imported CSV/JSON."
                     return@launch
                 }
 
-                val existing = repository.getAllItemsOnce()
-                val merged = repository.mergeCsvRows(rows, existing)
-                repository.saveAllItems(merged)
-                scheduleAutoPush(merged)
+                val targetTabId = when (target) {
+                    is ImportTarget.CreateNewTab -> {
+                        val created = repository.createTab(
+                            name = target.name,
+                            description = target.description
+                        )
+                        repository.setActiveTabId(created.id)
+                        selectedCategoryFlow.value = CategoryFilter.ALL
+                        selectedFolderFlow.value = FolderFilter.ALL
+                        searchQueryFlow.value = ""
+                        created.id
+                    }
+                    is ImportTarget.ExistingTab -> {
+                        val resolved = target.tabId.ifBlank { uiState.value.activeTabId }
+                        if (resolved != uiState.value.activeTabId) {
+                            repository.setActiveTabId(resolved)
+                            selectedCategoryFlow.value = CategoryFilter.ALL
+                            selectedFolderFlow.value = FolderFilter.ALL
+                            searchQueryFlow.value = ""
+                        }
+                        resolved
+                    }
+                }
+
+                val existingInTab = repository.getItemsForTabOnce(targetTabId)
+                val mergedTabItems = repository.mergeCsvRows(
+                    rows = rows,
+                    existingInTab = existingInTab,
+                    tabId = targetTabId
+                )
+                repository.saveItemsForTab(targetTabId, mergedTabItems)
+                scheduleAutoPush()
 
                 if (networkMonitor.isCurrentlyOnline()) {
-                    runSync(merged, onlyUnknownOrMissingCover = true)
+                    runSync(mergedTabItems, onlyUnknownOrMissingCover = true)
                 } else {
                     syncProgressFlow.value = SyncProgress(
                         active = false,
                         phase = SyncPhase.DONE,
-                        completed = merged.size,
-                        total = merged.size,
+                        completed = mergedTabItems.size,
+                        total = mergedTabItems.size,
                         message = "Saved ${rows.size} titles offline. Tap Sync when online to auto-categorize."
                     )
                 }
             } catch (e: Exception) {
                 syncProgressFlow.value = SyncProgress()
-                errorMessageFlow.value = e.message ?: "Failed to import CSV."
+                errorMessageFlow.value = e.message ?: "Failed to import file."
             }
         }
     }
 
     fun loadSampleList() {
-        importCsvText(CsvService.SAMPLE_MANGA_CSV)
+        importText(
+            rawText = CsvService.SAMPLE_MANGA_CSV,
+            target = ImportTarget.ExistingTab(uiState.value.activeTabId)
+        )
     }
 
     fun resyncUnknowns() {
         viewModelScope.launch {
-            val current = repository.getAllItemsOnce()
+            val activeTabId = uiState.value.activeTabId
+            val current = repository.getItemsForTabOnce(activeTabId)
             if (current.isEmpty()) return@launch
             if (!networkMonitor.isCurrentlyOnline()) {
                 errorMessageFlow.value = "Connect to the internet to auto-categorize titles."
@@ -311,10 +457,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 items = listToSync,
                 onlyUnknownOrMissingCover = onlyUnknownOrMissingCover,
                 onProgress = { progress -> syncProgressFlow.value = progress },
-                onBatchUpdate = { snapshot -> repository.saveAllItems(snapshot) }
+                onBatchUpdate = { snapshot -> repository.upsertItems(snapshot) }
             )
-            repository.saveAllItems(updated)
-            scheduleAutoPush(updated)
+            repository.upsertItems(updated)
+            scheduleAutoPush()
         }
     }
 
@@ -331,25 +477,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 updatedAt = System.currentTimeMillis()
             )
             repository.upsertItem(updated)
-            scheduleAutoPush(repository.getAllItemsOnce())
+            scheduleAutoPush()
         }
     }
 
     fun saveItem(item: MangaItem) {
         viewModelScope.launch {
             repository.upsertItem(item)
-            scheduleAutoPush(repository.getAllItemsOnce())
+            scheduleAutoPush()
         }
     }
 
     fun deleteItem(id: String) {
         viewModelScope.launch {
             repository.deleteItem(id)
-            scheduleAutoPush(repository.getAllItemsOnce())
+            scheduleAutoPush()
         }
     }
 
     fun buildExportCsv(): String = CsvService.exportLibraryToCsv(uiState.value.allItems)
+
+    fun buildExportFilename(): String {
+        val tabName = uiState.value.activeTab?.name ?: DEFAULT_TAB_NAME
+        val slug = sanitizeTabFilename(tabName)
+        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        return "$slug-$dateStamp.csv"
+    }
 
     fun saveCloudSettings(config: GistSyncConfig) {
         viewModelScope.launch {
@@ -364,10 +517,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             cloudStatusFlow.value = null
             try {
                 repository.saveGistConfig(config)
+                val tabs = repository.ensureDefaultTabExists()
                 val items = repository.getAllItemsOnce()
-                val res = repository.pushToGist(config, items)
+                val res = repository.pushToGist(config, tabs, items)
                 cloudStatusFlow.value =
-                    "Uploaded ${items.size} titles to Private Gist (${res.gistId.take(8)}…)."
+                    "Uploaded ${tabs.size} ${if (tabs.size == 1) "tab" else "tabs"} & ${items.size} titles to Private Gist (${res.gistId.take(8)}…)."
             } catch (e: Exception) {
                 cloudStatusFlow.value = e.message ?: "Cloud push failed."
             } finally {
@@ -382,12 +536,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             cloudStatusFlow.value = null
             try {
                 repository.saveGistConfig(config)
-                val local = repository.getAllItemsOnce()
+                val localTabs = repository.ensureDefaultTabExists()
+                val localItems = repository.getAllItemsOnce()
                 val res = repository.pullFromGist(config)
-                val merged = repository.mergeCloudAndLocal(local, res.items)
-                repository.saveAllItems(merged)
+                val mergedItems = repository.mergeCloudAndLocal(localItems, res.items)
+                val mergedTabs = repository.mergeCloudAndLocalTabs(
+                    localTabs = localTabs,
+                    remoteTabs = res.tabs,
+                    mergedItems = mergedItems
+                )
+                repository.saveAllTabs(mergedTabs)
+                repository.saveAllItems(mergedItems)
                 cloudStatusFlow.value =
-                    "Pulled & merged ${merged.size} total titles from GitHub Gist."
+                    "Pulled & merged ${mergedTabs.size} ${if (mergedTabs.size == 1) "tab" else "tabs"} & ${mergedItems.size} total titles from GitHub Gist."
             } catch (e: Exception) {
                 cloudStatusFlow.value = e.message ?: "Cloud pull failed."
             } finally {
@@ -403,17 +564,26 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun scheduleAutoPush(latestItems: List<MangaItem>) {
+    private fun scheduleAutoPush() {
         autoPushJob?.cancel()
         autoPushJob = viewModelScope.launch {
             val cfg = repository.getGistConfigOnce()
             if (!cfg.autoSync || !cfg.isConfigured || !networkMonitor.isCurrentlyOnline()) return@launch
             delay(1500L)
             runCatching {
-                repository.pushToGist(cfg, latestItems)
+                val tabs = repository.ensureDefaultTabExists()
+                val items = repository.getAllItemsOnce()
+                repository.pushToGist(cfg, tabs, items)
             }
         }
     }
+
+    private data class TabWorkspaceBundle(
+        val tabs: List<LibraryTabEntity>,
+        val activeTabId: String,
+        val activeTab: LibraryTabEntity,
+        val tabItemCounts: Map<String, Int>
+    )
 
     private data class FilterBundle(
         val category: CategoryFilter,

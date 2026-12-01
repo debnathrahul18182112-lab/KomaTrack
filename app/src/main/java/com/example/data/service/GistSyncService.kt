@@ -1,5 +1,7 @@
 package com.example.data.service
 
+import com.example.data.local.LibraryTabEntity
+import com.example.model.DEFAULT_TAB_ID
 import com.example.model.FolderType
 import com.example.model.GistSyncConfig
 import com.example.model.MangaItem
@@ -14,7 +16,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class GistPushResult(val gistId: String, val syncedAt: Long)
-data class GistPullResult(val items: List<MangaItem>, val syncedAt: Long)
+
+data class GistPullResult(
+    val tabs: List<LibraryTabEntity>,
+    val items: List<MangaItem>,
+    val syncedAt: Long
+)
 
 class GistSyncService(private val client: OkHttpClient) {
 
@@ -44,24 +51,118 @@ class GistSyncService(private val client: OkHttpClient) {
         return map.values.toList()
     }
 
-    suspend fun pushLibraryToGist(
-        config: GistSyncConfig,
-        items: List<MangaItem>
-    ): GistPushResult = withContext(Dispatchers.IO) {
-        val token = config.token.trim()
-        require(token.isNotEmpty()) { "GitHub Personal Access Token is required." }
+    /**
+     * Merges remote cloud tabs and local tabs while preserving ordering,
+     * ensuring the default tab exists when needed, and creating fallback tabs
+     * for any orphaned tabId referenced by merged items.
+     */
+    fun mergeCloudAndLocalTabs(
+        localTabs: List<LibraryTabEntity>,
+        remoteTabs: List<LibraryTabEntity>,
+        mergedItems: List<MangaItem>
+    ): List<LibraryTabEntity> {
+        val map = LinkedHashMap<String, LibraryTabEntity>()
+        for (tab in remoteTabs) {
+            map[tab.id] = tab
+        }
+        for (tab in localTabs) {
+            val remote = map[tab.id]
+            if (remote == null) {
+                map[tab.id] = tab
+            } else {
+                // Keep local custom edits if tab exists in both, preserving earlier createdAt
+                map[tab.id] = tab.copy(
+                    createdAt = minOf(tab.createdAt, remote.createdAt)
+                )
+            }
+        }
+
+        val referencedTabIds = mergedItems.map { it.tabId.ifBlank { DEFAULT_TAB_ID } }.toSet()
+        if (map.isEmpty() || DEFAULT_TAB_ID in referencedTabIds) {
+            map.putIfAbsent(DEFAULT_TAB_ID, LibraryTabEntity.defaultMain())
+        }
+
+        var nextOrder = (map.values.maxOfOrNull { it.sortOrder } ?: 0) + 1
+        for (tabId in referencedTabIds) {
+            if (tabId !in map) {
+                map[tabId] = LibraryTabEntity(
+                    id = tabId,
+                    name = "Collection",
+                    description = "",
+                    createdAt = System.currentTimeMillis(),
+                    sortOrder = nextOrder++
+                )
+            }
+        }
+
+        return map.values.sortedWith(compareBy<LibraryTabEntity> { it.sortOrder }.thenBy { it.createdAt })
+    }
+
+    fun serializeLibraryPayload(
+        tabs: List<LibraryTabEntity>,
+        items: List<MangaItem>,
+        updatedAt: Long = System.currentTimeMillis()
+    ): String {
+        val tabsArray = JSONArray()
+        for (tab in tabs) {
+            tabsArray.put(tabToJson(tab))
+        }
 
         val itemsArray = JSONArray()
         for (item in items) {
             itemsArray.put(itemToJson(item))
         }
 
-        val fileContent = JSONObject().apply {
+        return JSONObject().apply {
             put("app", "KomaTrack")
-            put("version", 1)
-            put("updatedAt", System.currentTimeMillis())
+            put("version", 2)
+            put("updatedAt", updatedAt)
+            put("tabs", tabsArray)
             put("items", itemsArray)
         }.toString(2)
+    }
+
+    fun parseLibraryPayload(content: String, syncedAt: Long = System.currentTimeMillis()): GistPullResult {
+        val trimmed = content.trimStart()
+        val tabs = mutableListOf<LibraryTabEntity>()
+        val itemsArray: JSONArray
+
+        if (trimmed.startsWith("[")) {
+            itemsArray = JSONArray(trimmed)
+        } else {
+            val rootObj = JSONObject(trimmed)
+            val tabsArr = rootObj.optJSONArray("tabs")
+            if (tabsArr != null) {
+                for (i in 0 until tabsArr.length()) {
+                    val tabObj = tabsArr.optJSONObject(i) ?: continue
+                    jsonToTab(tabObj, fallbackOrder = i)?.let { tabs.add(it) }
+                }
+            }
+            itemsArray = rootObj.optJSONArray("items") ?: JSONArray()
+        }
+
+        val items = mutableListOf<MangaItem>()
+        for (i in 0 until itemsArray.length()) {
+            val obj = itemsArray.optJSONObject(i) ?: continue
+            jsonToItem(obj)?.let { items.add(it) }
+        }
+
+        return GistPullResult(
+            tabs = tabs,
+            items = items,
+            syncedAt = syncedAt
+        )
+    }
+
+    suspend fun pushLibraryToGist(
+        config: GistSyncConfig,
+        tabs: List<LibraryTabEntity>,
+        items: List<MangaItem>
+    ): GistPushResult = withContext(Dispatchers.IO) {
+        val token = config.token.trim()
+        require(token.isNotEmpty()) { "GitHub Personal Access Token is required." }
+
+        val fileContent = serializeLibraryPayload(tabs = tabs, items = items)
 
         val bodyJson = JSONObject().apply {
             put("description", "KomaTrack — Manga, Manhwa & Manhua Library Backup (Private)")
@@ -140,24 +241,34 @@ class GistSyncService(private val client: OkHttpClient) {
                     throw IllegalStateException("File \"$GIST_FILENAME\" not found in Gist.")
                 }
 
-                val itemsArray = if (content.trimStart().startsWith("[")) {
-                    JSONArray(content)
-                } else {
-                    JSONObject(content).optJSONArray("items") ?: JSONArray()
-                }
-
-                val items = mutableListOf<MangaItem>()
-                for (i in 0 until itemsArray.length()) {
-                    val obj = itemsArray.optJSONObject(i) ?: continue
-                    jsonToItem(obj)?.let { items.add(it) }
-                }
-
-                GistPullResult(items = items, syncedAt = System.currentTimeMillis())
+                parseLibraryPayload(content)
             }
         }
 
+    private fun tabToJson(tab: LibraryTabEntity): JSONObject = JSONObject().apply {
+        put("id", tab.id)
+        put("name", tab.name)
+        put("description", tab.description)
+        put("createdAt", tab.createdAt)
+        put("sortOrder", tab.sortOrder)
+    }
+
+    private fun jsonToTab(obj: JSONObject, fallbackOrder: Int): LibraryTabEntity? {
+        val id = obj.optString("id").trim()
+        val name = obj.optString("name").trim()
+        if (id.isEmpty() || name.isEmpty()) return null
+        return LibraryTabEntity(
+            id = id,
+            name = name,
+            description = obj.optString("description", "").trim(),
+            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+            sortOrder = obj.optInt("sortOrder", fallbackOrder)
+        )
+    }
+
     private fun itemToJson(item: MangaItem): JSONObject = JSONObject().apply {
         put("id", item.id)
+        put("tabId", item.tabId.ifBlank { DEFAULT_TAB_ID })
         put("title", item.title)
         put("chapter", item.chapter)
         if (item.totalChapters != null) put("totalChapters", item.totalChapters) else put("totalChapters", JSONObject.NULL)
@@ -183,6 +294,8 @@ class GistSyncService(private val client: OkHttpClient) {
         val title = obj.optString("title").trim()
         if (id.isEmpty() || title.isEmpty()) return null
 
+        val tabId = obj.optString("tabId", "").trim().ifBlank { DEFAULT_TAB_ID }
+
         val genresArr = obj.optJSONArray("genres")
         val genres = mutableListOf<String>()
         if (genresArr != null) {
@@ -199,6 +312,7 @@ class GistSyncService(private val client: OkHttpClient) {
 
         return MangaItem(
             id = id,
+            tabId = tabId,
             title = title,
             chapter = chapter,
             totalChapters = totalChapters,

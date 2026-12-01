@@ -51,9 +51,13 @@ import com.example.model.FolderFilter
 import com.example.model.SortOption
 import com.example.ui.theme.Amber300
 import com.example.ui.theme.Amber500
+import com.example.ui.theme.Emerald300
+import com.example.ui.theme.Emerald400
+import com.example.ui.theme.Emerald500
 import com.example.ui.theme.Indigo300
 import com.example.ui.theme.Indigo400
 import com.example.ui.theme.Indigo500
+import com.example.ui.theme.Pink500
 import com.example.ui.theme.Sky300
 import com.example.ui.theme.Sky400
 import com.example.ui.theme.Sky500
@@ -82,23 +86,24 @@ fun FilterAndSearchSection(
     onSortChange: (SortOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val animeCount = categoryCounts[CategoryFilter.ANIME] ?: 0
+    val otherCount = categoryCounts[CategoryFilter.OTHER] ?: 0
     val unknownCount = categoryCounts[CategoryFilter.UNKNOWN] ?: 0
-    val categoryChips = remember(unknownCount) {
-        if (unknownCount > 0) {
-            listOf(
-                CategoryFilter.ALL,
-                CategoryFilter.MANGA,
-                CategoryFilter.MANHWA,
-                CategoryFilter.MANHUA,
-                CategoryFilter.UNKNOWN
-            )
-        } else {
-            listOf(
-                CategoryFilter.ALL,
-                CategoryFilter.MANGA,
-                CategoryFilter.MANHWA,
-                CategoryFilter.MANHUA
-            )
+    val categoryChips = remember(animeCount, otherCount, unknownCount, selectedCategory) {
+        buildList {
+            add(CategoryFilter.ALL)
+            add(CategoryFilter.MANGA)
+            add(CategoryFilter.MANHWA)
+            add(CategoryFilter.MANHUA)
+            if (animeCount > 0 || selectedCategory == CategoryFilter.ANIME) {
+                add(CategoryFilter.ANIME)
+            }
+            if (otherCount > 0 || selectedCategory == CategoryFilter.OTHER) {
+                add(CategoryFilter.OTHER)
+            }
+            if (unknownCount > 0 || selectedCategory == CategoryFilter.UNKNOWN) {
+                add(CategoryFilter.UNKNOWN)
+            }
         }
     }
 
@@ -368,6 +373,16 @@ private fun categoryChipColors(chip: CategoryFilter, active: Boolean): ChipStyle
             ChipStyle(Amber500, Surface950, Amber300)
         } else {
             ChipStyle(Amber500.copy(alpha = 0.12f), Amber300, Amber500.copy(alpha = 0.30f))
+        }
+        CategoryFilter.ANIME -> if (active) {
+            ChipStyle(Pink500, Color.White, Pink500)
+        } else {
+            ChipStyle(Pink500.copy(alpha = 0.12f), Pink500, Pink500.copy(alpha = 0.32f))
+        }
+        CategoryFilter.OTHER -> if (active) {
+            ChipStyle(Emerald500, Surface950, Emerald400)
+        } else {
+            ChipStyle(Emerald500.copy(alpha = 0.12f), Emerald300, Emerald500.copy(alpha = 0.30f))
         }
         CategoryFilter.UNKNOWN -> if (active) {
             ChipStyle(Zinc500, Color.White, Zinc400)

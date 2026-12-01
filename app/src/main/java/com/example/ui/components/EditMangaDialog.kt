@@ -54,6 +54,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.service.CsvService
+import com.example.model.DEFAULT_TAB_ID
 import com.example.model.FolderType
 import com.example.model.MangaItem
 import com.example.model.OriginCategory
@@ -77,6 +78,7 @@ import java.util.UUID
 @Composable
 fun EditMangaDialog(
     item: MangaItem?,
+    activeTabId: String = DEFAULT_TAB_ID,
     onDismiss: () -> Unit,
     onSave: (MangaItem) -> Unit,
     onDelete: (String) -> Unit
@@ -167,41 +169,44 @@ fun EditMangaDialog(
                     )
                 }
 
-                // Manual Origin Category Override Pills
+                // Manual Origin Category Override Pills (2 balanced rows of 3)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(R.string.edit_category_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = Zinc400
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OriginCategory.entries.forEach { cat ->
-                            val selected = category == cat
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) Indigo600 else Surface950)
-                                    .border(
-                                        1.dp,
-                                        if (selected) Indigo500 else Zinc800,
-                                        RoundedCornerShape(12.dp)
+                    val categoryRows = remember { OriginCategory.entries.chunked(3) }
+                    categoryRows.forEach { rowCats ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowCats.forEach { cat ->
+                                val selected = category == cat
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) Indigo600 else Surface950)
+                                        .border(
+                                            1.dp,
+                                            if (selected) Indigo500 else Zinc800,
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { category = cat }
+                                        .testTag("edit_category_${cat.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cat.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color.White else Zinc400,
+                                        maxLines = 1
                                     )
-                                    .clickable { category = cat }
-                                    .testTag("edit_category_${cat.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = cat.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else Zinc400,
-                                    maxLines = 1
-                                )
+                                }
                             }
                         }
                     }
@@ -414,8 +419,10 @@ fun EditMangaDialog(
                                 if (trimmed.isEmpty()) return@Button
                                 val parsedCh = chapterText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                                 val categoryChanged = item != null && category != item.category
+                                val resolvedTabId = item?.tabId ?: activeTabId.ifBlank { DEFAULT_TAB_ID }
                                 val saved = MangaItem(
-                                    id = item?.id ?: "manual_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                                    id = item?.id ?: "${resolvedTabId}__manual_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                                    tabId = resolvedTabId,
                                     title = trimmed,
                                     chapter = parsedCh,
                                     totalChapters = item?.totalChapters,

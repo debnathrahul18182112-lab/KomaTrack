@@ -1,7 +1,9 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.model.DEFAULT_TAB_ID
 import com.example.model.FolderType
 import com.example.model.MangaItem
 import com.example.model.OriginCategory
@@ -9,6 +11,8 @@ import com.example.model.OriginCategory
 @Entity(tableName = "library_items")
 data class MangaEntity(
     @PrimaryKey val id: String,
+    @ColumnInfo(defaultValue = "'default_main'")
+    val tabId: String = DEFAULT_TAB_ID,
     val title: String,
     val chapter: Double,
     val totalChapters: Int?,
@@ -30,6 +34,7 @@ data class MangaEntity(
 ) {
     fun toDomain(): MangaItem = MangaItem(
         id = id,
+        tabId = tabId.ifBlank { DEFAULT_TAB_ID },
         title = title,
         chapter = chapter,
         totalChapters = totalChapters,
@@ -53,6 +58,7 @@ data class MangaEntity(
     companion object {
         fun fromDomain(item: MangaItem): MangaEntity = MangaEntity(
             id = item.id,
+            tabId = item.tabId.ifBlank { DEFAULT_TAB_ID },
             title = item.title,
             chapter = item.chapter,
             totalChapters = item.totalChapters,

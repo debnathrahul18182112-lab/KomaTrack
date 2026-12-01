@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.DEFAULT_TAB_NAME
 import com.example.ui.theme.Amber400
 import com.example.ui.theme.Indigo400
 import com.example.ui.theme.Indigo500
@@ -54,10 +55,14 @@ import com.example.ui.theme.Zinc800
 
 @Composable
 fun EmptyStateCard(
+    activeTabName: String = DEFAULT_TAB_NAME,
+    activeTabDescription: String = "",
     onOpenImportModal: () -> Unit,
     onLoadSample: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDefaultTab = activeTabName == DEFAULT_TAB_NAME
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -103,14 +108,22 @@ fun EmptyStateCard(
                 }
 
                 Text(
-                    text = stringResource(R.string.empty_title),
+                    text = if (isDefaultTab) {
+                        stringResource(R.string.empty_title)
+                    } else {
+                        "\"$activeTabName\" is Empty"
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     color = Zinc100,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = stringResource(R.string.empty_description),
+                    text = if (activeTabDescription.isNotBlank()) {
+                        activeTabDescription
+                    } else {
+                        stringResource(R.string.empty_description)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Zinc400,
                     textAlign = TextAlign.Center

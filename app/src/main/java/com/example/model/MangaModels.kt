@@ -1,18 +1,25 @@
 package com.example.model
 
+const val DEFAULT_TAB_ID = "default_main"
+const val DEFAULT_TAB_NAME = "Main Library"
+
 enum class OriginCategory(val label: String) {
     MANGA("Manga"),
     MANHWA("Manhwa"),
     MANHUA("Manhua"),
+    ANIME("Anime"),
+    OTHER("Other"),
     UNKNOWN("Unknown");
 
     companion object {
         fun fromLabel(raw: String?): OriginCategory {
             val normalized = raw?.trim()?.lowercase() ?: return UNKNOWN
             return when (normalized) {
-                "manga" -> MANGA
-                "manhwa" -> MANHWA
-                "manhua" -> MANHUA
+                "manga", "one-shot", "oneshot", "doujinshi", "jp", "japanese" -> MANGA
+                "manhwa", "webtoon", "kr", "korean" -> MANHWA
+                "manhua", "cn", "tw", "chinese" -> MANHUA
+                "anime", "tv", "ova", "ona", "movie", "special", "tv_short" -> ANIME
+                "other", "novel", "light novel", "light_novel", "web novel", "web_novel", "comic", "book" -> OTHER
                 else -> UNKNOWN
             }
         }
@@ -29,10 +36,12 @@ enum class FolderType(val label: String) {
         fun fromLabel(raw: String?): FolderType {
             val normalized = raw?.trim()?.lowercase() ?: return PLAN_TO_READ
             return when (normalized) {
-                "reading" -> READING
-                "plan to read", "plantoread" -> PLAN_TO_READ
-                "completed" -> COMPLETED
-                "on-hold", "on hold", "onhold" -> ON_HOLD
+                "reading", "watching", "currently reading", "currently watching",
+                "current", "in progress", "in_progress", "ongoing" -> READING
+                "plan to read", "plantoread", "plan to watch", "plantowatch",
+                "planning", "planned", "ptr", "ptw", "backlog", "wishlist" -> PLAN_TO_READ
+                "completed", "complete", "finished", "done", "watched", "read" -> COMPLETED
+                "on-hold", "on hold", "onhold", "paused", "pause", "hiatus", "dropped", "stalled" -> ON_HOLD
                 else -> PLAN_TO_READ
             }
         }
@@ -44,6 +53,8 @@ enum class CategoryFilter(val label: String, val category: OriginCategory?) {
     MANGA("Manga", OriginCategory.MANGA),
     MANHWA("Manhwa", OriginCategory.MANHWA),
     MANHUA("Manhua", OriginCategory.MANHUA),
+    ANIME("Anime", OriginCategory.ANIME),
+    OTHER("Other", OriginCategory.OTHER),
     UNKNOWN("Unknown", OriginCategory.UNKNOWN)
 }
 
@@ -65,6 +76,7 @@ enum class SortOption(val label: String) {
 
 data class MangaItem(
     val id: String,
+    val tabId: String = DEFAULT_TAB_ID,
     val title: String,
     val chapter: Double,
     val totalChapters: Int? = null,
@@ -94,6 +106,11 @@ data class CsvRow(
     val urlMu: String,
     val categoryHint: OriginCategory? = null
 )
+
+sealed interface ImportTarget {
+    data class ExistingTab(val tabId: String) : ImportTarget
+    data class CreateNewTab(val name: String, val description: String = "") : ImportTarget
+}
 
 enum class SyncPhase {
     IDLE,
@@ -149,4 +166,13 @@ fun formatChapterNumber(chapter: Double): String {
     } else {
         String.format(java.util.Locale.US, "%.1f", chapter).trimEnd('0').trimEnd('.')
     }
+}
+
+fun sanitizeTabFilename(tabName: String): String {
+    val slug = tabName.trim()
+        .lowercase(java.util.Locale.US)
+        .replace(Regex("[^a-z0-9]+"), "-")
+        .trim('-')
+        .take(40)
+    return slug.ifBlank { "library" }
 }

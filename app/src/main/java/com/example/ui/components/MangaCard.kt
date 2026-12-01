@@ -59,6 +59,7 @@ import com.example.ui.theme.Indigo300
 import com.example.ui.theme.Indigo500
 import com.example.ui.theme.Indigo600
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.Pink500
 import com.example.ui.theme.Sky300
 import com.example.ui.theme.Sky500
 import com.example.ui.theme.Surface700
@@ -224,7 +225,7 @@ fun MangaCard(
                     }
                 }
 
-                // Bottom Controls: Chapter -1/+1 Stepper and 1-tap AL/MAL/MU Links
+                // Bottom Controls: Chapter/Episode -1/+1 Stepper and 1-tap AL/MAL/MU Links
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -261,8 +262,9 @@ fun MangaCard(
                             )
                         }
 
+                        val unitPrefix = if (item.category == OriginCategory.ANIME) "Ep. " else "Ch. "
                         val chapText = buildString {
-                            append("Ch. ")
+                            append(unitPrefix)
                             append(formatChapterNumber(item.chapter))
                             if (item.totalChapters != null && item.totalChapters > 0) {
                                 append("/")
@@ -422,6 +424,16 @@ private fun categoryBadgeColors(category: OriginCategory): Triple<Color, Color, 
             Amber500.copy(alpha = 0.16f),
             Amber300,
             Amber500.copy(alpha = 0.35f)
+        )
+        OriginCategory.ANIME -> Triple(
+            Pink500.copy(alpha = 0.16f),
+            Pink500,
+            Pink500.copy(alpha = 0.38f)
+        )
+        OriginCategory.OTHER -> Triple(
+            Emerald500.copy(alpha = 0.16f),
+            Emerald300,
+            Emerald500.copy(alpha = 0.35f)
         )
         OriginCategory.UNKNOWN -> Triple(
             Zinc700.copy(alpha = 0.45f),

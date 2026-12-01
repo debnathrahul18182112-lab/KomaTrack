@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.DEFAULT_TAB_ID
 import com.example.model.GistSyncConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -24,6 +25,7 @@ class SettingsDataStore(private val context: Context) {
         val GIST_ID = stringPreferencesKey("gist_id")
         val GIST_AUTO_SYNC = booleanPreferencesKey("gist_auto_sync")
         val GIST_LAST_SYNCED_AT = longPreferencesKey("gist_last_synced_at")
+        val ACTIVE_TAB_ID = stringPreferencesKey("active_tab_id")
     }
 
     val gistConfigFlow: Flow<GistSyncConfig> = context.komaPrefsDataStore.data.map { prefs ->
@@ -35,7 +37,19 @@ class SettingsDataStore(private val context: Context) {
         )
     }
 
+    val activeTabIdFlow: Flow<String> = context.komaPrefsDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_TAB_ID]?.takeIf { it.isNotBlank() } ?: DEFAULT_TAB_ID
+    }
+
     suspend fun getGistConfigOnce(): GistSyncConfig = gistConfigFlow.first()
+
+    suspend fun getActiveTabIdOnce(): String = activeTabIdFlow.first()
+
+    suspend fun setActiveTabId(tabId: String) {
+        context.komaPrefsDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_TAB_ID] = tabId.ifBlank { DEFAULT_TAB_ID }
+        }
+    }
 
     suspend fun saveGistConfig(config: GistSyncConfig) {
         context.komaPrefsDataStore.edit { prefs ->
