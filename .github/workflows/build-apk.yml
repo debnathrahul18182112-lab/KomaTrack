@@ -1,0 +1,196 @@
+name: Build & Release KomaTrack APK
+
+on:
+  push:
+    branches: ['main']
+    tags: ['v*']
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 */5 * *'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Persistent Signing Keystore (Zero-Secret)
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/komatrack-persistent.jks
+          key: komatrack-persistent-keystore-v1
+
+      - name: Ensure Persistent Signing Keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          KEYSTORE_FILE="$HOME/.android/komatrack-persistent.jks"
+          STORE_PASS="komatrack-persistent-store"
+          KEY_PASS="komatrack-persistent-store"
+          KEY_ALIAS="upload"
+
+          if [ -f "$KEYSTORE_FILE" ]; then
+            echo "Restored persistent signing keystore from GitHub Actions cache."
+          else
+            echo "Generating new persistent signing keystore (will be cached for all future in-place updates)."
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KomaTrack,O=KomaTrack,C=US"
+          fi
+
+          keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" \
+            | grep -E "SHA256:|Valid from:" || true
+
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Keep-Alive Complete (Scheduled Run)
+        if: github.event_name == 'schedule'
+        run: echo "5-day keep-alive complete — persistent signing keystore cache refreshed."
+
+      - name: Setup Java 21 (Temurin)
+        if: github.event_name != 'schedule'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: github.event_name != 'schedule'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Accept Android SDK Licenses
+        if: github.event_name != 'schedule'
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af4178b1185d1a37fbf41ea5269c55" > "$SDK_DIR/licenses/android-sdk-license"
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Resolve Version Name & Version Code
+        if: github.event_name != 'schedule'
+        id: version
+        run: |
+          GRADLE_VER=$(sed -nE 's/.*versionName.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
+          GRADLE_CODE=$(sed -nE 's/.*versionCode.*\?:[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+            VER="${RAW_TAG#v}"
+            VER="${VER#-}"
+            TAG="${RAW_TAG}"
+          else
+            VER="${GRADLE_VER:-1.2.3}"
+            TAG="v${VER}"
+          fi
+
+          GRADLE_CODE="${GRADLE_CODE:-6}"
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          if [ "$GRADLE_CODE" -ge "$RUN_NUM" ]; then
+            CODE="$GRADLE_CODE"
+          else
+            CODE="$RUN_NUM"
+          fi
+
+          echo "name=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Signed R8 Release APK
+        if: github.event_name != 'schedule'
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+
+          $GRADLE_CMD assembleRelease \
+            -PversionName="${{ steps.version.outputs.name }}" \
+            -PversionCode="${{ steps.version.outputs.code }}" \
+            --no-configuration-cache \
+            --stacktrace
+
+      - name: Prepare Dual APKs & remote.json
+        if: github.event_name != 'schedule'
+        id: assets
+        run: |
+          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 2 -type f -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "Error: Signed release APK not found in app/build/outputs/apk/release" >&2
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+
+          VERSION_NAME="${{ steps.version.outputs.name }}"
+          VERSION_CODE="${{ steps.version.outputs.code }}"
+          VERSIONED_APK="KomaTrack-v${VERSION_NAME}.apk"
+          LATEST_APK="KomaTrack-latest.apk"
+          DIRECT_URL="https://github.com/debnathrahul18182112-lab/KomaTrack/releases/latest/download/${LATEST_APK}"
+
+          rm -rf release-assets
+          mkdir -p release-assets
+          cp "$APK_SRC" "release-assets/${VERSIONED_APK}"
+          cp "$APK_SRC" "release-assets/${LATEST_APK}"
+
+          jq -n \
+            --arg versionName "$VERSION_NAME" \
+            --argjson versionCode "$VERSION_CODE" \
+            --arg apkUrl "$DIRECT_URL" \
+            --arg releaseNotes "KomaTrack v${VERSION_NAME} — Signed R8 release APK with in-place update support." \
+            '{
+              versionName: $versionName,
+              versionCode: $versionCode,
+              apkUrl: $apkUrl,
+              releaseNotes: $releaseNotes
+            }' > release-assets/remote.json
+
+          ls -lh release-assets
+          cat release-assets/remote.json
+
+          echo "versioned_path=release-assets/${VERSIONED_APK}" >> "$GITHUB_OUTPUT"
+          echo "latest_path=release-assets/${LATEST_APK}" >> "$GITHUB_OUTPUT"
+          echo "manifest_path=release-assets/remote.json" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Signed Release APKs Artifact
+        if: github.event_name != 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KomaTrack-v${{ steps.version.outputs.name }}-APKs
+          path: |
+            ${{ steps.assets.outputs.versioned_path }}
+            ${{ steps.assets.outputs.latest_path }}
+            ${{ steps.assets.outputs.manifest_path }}
+          retention-days: 30
+
+      - name: Publish Release Assets to GitHub Releases
+        if: github.event_name != 'schedule' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: KomaTrack v${{ steps.version.outputs.name }}
+          files: |
+            ${{ steps.assets.outputs.versioned_path }}
+            ${{ steps.assets.outputs.latest_path }}
+            ${{ steps.assets.outputs.manifest_path }}
+          make_latest: true
+          generate_release_notes: true

@@ -245,4 +245,48 @@ class ExampleRobolectricTest {
         assertEquals("main-library", sanitizeTabFilename("Main Library"))
         assertEquals("library", sanitizeTabFilename("   "))
     }
+
+    @Test
+    fun `updater selects KomaTrack-latest apk and parses remote json`() {
+        val assetsWithLatest = org.json.JSONArray(
+            """
+            [
+              {"name": "remote.json", "browser_download_url": "https://example.com/remote.json"},
+              {"name": "KomaTrack-v1.2.3.apk", "browser_download_url": "https://example.com/KomaTrack-v1.2.3.apk"},
+              {"name": "KomaTrack-latest.apk", "browser_download_url": "https://example.com/KomaTrack-latest.apk"}
+            ]
+            """.trimIndent()
+        )
+        assertEquals(
+            "https://example.com/KomaTrack-latest.apk",
+            GithubUpdaterService.selectApkDownloadUrl(assetsWithLatest)
+        )
+
+        val assetsVersionedOnly = org.json.JSONArray(
+            """
+            [
+              {"name": "KomaTrack-v1.2.3.apk", "browser_download_url": "https://example.com/KomaTrack-v1.2.3.apk"}
+            ]
+            """.trimIndent()
+        )
+        assertEquals(
+            "https://example.com/KomaTrack-v1.2.3.apk",
+            GithubUpdaterService.selectApkDownloadUrl(assetsVersionedOnly)
+        )
+
+        val manifest = GithubUpdaterService.parseRemoteManifest(
+            """
+            {
+              "versionName": "1.2.4",
+              "versionCode": 7,
+              "apkUrl": "https://github.com/debnathrahul18182112-lab/KomaTrack/releases/latest/download/KomaTrack-latest.apk",
+              "releaseNotes": "Direct link support"
+            }
+            """.trimIndent()
+        )
+        assertEquals("1.2.4", manifest?.versionName)
+        assertEquals(7, manifest?.versionCode)
+        assertEquals(GithubUpdaterService.DIRECT_LATEST_APK_URL, manifest?.apkUrl)
+        assertEquals("Direct link support", manifest?.releaseNotes)
+    }
 }
