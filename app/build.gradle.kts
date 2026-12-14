@@ -16,8 +16,8 @@ android {
     applicationId = "com.rahul.komatrack"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 6
-    versionName = (project.findProperty("versionName") as String?) ?: "1.2.3"
+    versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 7
+    versionName = (project.findProperty("versionName") as String?) ?: "1.2.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

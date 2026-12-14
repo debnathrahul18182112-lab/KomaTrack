@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +61,7 @@ import com.example.ui.theme.Amber500
 import com.example.ui.theme.Emerald200
 import com.example.ui.theme.Emerald300
 import com.example.ui.theme.Emerald500
+import com.example.ui.theme.Indigo400
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.Surface900
 import com.example.ui.theme.Surface950
@@ -73,8 +76,10 @@ import com.example.ui.theme.Zinc800
 @Composable
 fun UpdateDialog(
     updateState: UpdateCheckState,
+    enabledLabsCount: Int = 0,
     onCheckNow: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenLabs: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val isChecking = updateState is UpdateCheckState.Checking
@@ -395,6 +400,38 @@ fun UpdateDialog(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (enabledLabsCount > 0) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenLabs()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Zinc700),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Surface900,
+                            contentColor = Zinc100
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_labs_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = null,
+                            tint = Indigo400,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_labs_button, enabledLabsCount),
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

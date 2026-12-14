@@ -6,12 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.remote.EclipseRemoteManager
+import com.example.remote.MaintenanceGate
 import com.example.ui.KomaTrackScreen
 import com.example.ui.theme.KomaTrackTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,6 +25,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+
+        EclipseRemoteManager.init(applicationContext)
+        lifecycleScope.launch {
+            EclipseRemoteManager.refresh(applicationContext)
+        }
 
         // Configure Coil with persistent disk cache so AniList & MAL cover art stays cached offline
         val imageLoader = ImageLoader.Builder(applicationContext)
@@ -41,8 +50,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             KomaTrackTheme {
-                KomaTrackScreen()
+                MaintenanceGate {
+                    KomaTrackScreen()
+                }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            EclipseRemoteManager.refresh(applicationContext)
         }
     }
 }

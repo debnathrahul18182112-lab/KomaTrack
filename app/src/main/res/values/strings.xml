@@ -57,6 +57,7 @@
     <string name="cloud_save_settings">Save Settings</string>
     <string name="settings_modal_title">Settings</string>
     <string name="settings_section_app_updates">APP UPDATES</string>
+    <string name="settings_labs_button">Labs (%1$d)</string>
     <string name="update_installed_version_title">Installed Version</string>
     <string name="update_repo_label">GitHub repo (owner/repo)</string>
     <string name="update_repo_locked_desc">Repository locked to official KomaTrack releases</string>

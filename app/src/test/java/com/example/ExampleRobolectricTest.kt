@@ -289,4 +289,66 @@ class ExampleRobolectricTest {
         assertEquals(GithubUpdaterService.DIRECT_LATEST_APK_URL, manifest?.apkUrl)
         assertEquals("Direct link support", manifest?.releaseNotes)
     }
+
+    @Test
+    fun `eclipse remote config parses maintenance banner flags and enabled labs`() {
+        val appNode = org.json.JSONObject(
+            """
+            {
+              "maintenanceMode": true,
+              "maintenanceMessage": "Scheduled sync upgrade",
+              "banner": {
+                "enabled": true,
+                "id": "b1",
+                "title": "New Feature",
+                "message": "Try Labs in Settings",
+                "type": "SUCCESS",
+                "actionLabel": "Learn More",
+                "actionUrl": "https://example.com/labs",
+                "dismissible": true
+              },
+              "featureFlags": {
+                "labs_beta": true,
+                "legacy_sync": false
+              },
+              "remoteVars": {
+                "support_url": "https://example.com/support"
+              },
+              "dynamicModules": [
+                {
+                  "id": "mod_web",
+                  "title": "Web Tool",
+                  "description": "External web utility",
+                  "enabled": true,
+                  "mode": "url",
+                  "url": "https://example.com/tool"
+                },
+                {
+                  "id": "mod_disabled",
+                  "title": "Hidden Tool",
+                  "enabled": false,
+                  "url": "https://example.com/hidden"
+                },
+                {
+                  "id": "mod_inline",
+                  "title": "Inline Tool",
+                  "enabled": true,
+                  "inline_html": "<h1>Hello</h1>"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+
+        val parsed = com.example.remote.EclipseRemoteManager.parseAppNode(appNode, 123456L)
+        assertTrue(parsed.maintenanceMode)
+        assertEquals("Scheduled sync upgrade", parsed.maintenanceMessage)
+        assertTrue(parsed.banner.enabled)
+        assertEquals("success", parsed.banner.type)
+        assertTrue(parsed.isFeatureEnabled("labs_beta", false))
+        assertEquals(false, parsed.isFeatureEnabled("legacy_sync", true))
+        assertEquals("https://example.com/support", parsed.getRemoteVar("support_url"))
+        assertEquals(2, parsed.enabledLabs.size)
+        assertEquals("inline_html", parsed.enabledLabs[1].mode)
+    }
 }

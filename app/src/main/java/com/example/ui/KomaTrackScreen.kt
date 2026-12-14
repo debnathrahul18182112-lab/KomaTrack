@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,9 @@ import com.example.model.DEFAULT_TAB_NAME
 import com.example.model.ImportTarget
 import com.example.model.MangaItem
 import com.example.model.UpdateCheckState
+import com.example.remote.DynamicLabsScreen
+import com.example.remote.EclipseRemoteManager
+import com.example.remote.RemoteBannerCard
 import com.example.ui.components.CloudSyncDialog
 import com.example.ui.components.EditMangaDialog
 import com.example.ui.components.EmptyStateCard
@@ -91,16 +95,24 @@ fun KomaTrackScreen(
     viewModel: LibraryViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val remoteConfig by EclipseRemoteManager.config.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var showLabsScreen by remember { mutableStateOf(false) }
+    var dismissedBannerId by remember { mutableStateOf<String?>(null) }
     var showImportModal by remember { mutableStateOf(false) }
     var showCloudModal by remember { mutableStateOf(false) }
     var showUpdateModal by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<EditModalTarget>(EditModalTarget.Hidden) }
     var tabModalTarget by remember { mutableStateOf<TabModalTarget>(TabModalTarget.Hidden) }
     var pendingFileImportTarget by remember { mutableStateOf<ImportTarget?>(null) }
+
+    if (showLabsScreen) {
+        DynamicLabsScreen(onBack = { showLabsScreen = false })
+        return
+    }
 
     val openImportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -318,6 +330,20 @@ fun KomaTrackScreen(
                     )
                 }
 
+                // Eclipse Core Remote Banner
+                val remoteBanner = remoteConfig.banner
+                val showRemoteBanner = remoteBanner.enabled &&
+                    (remoteBanner.title.isNotBlank() || remoteBanner.message.isNotBlank()) &&
+                    !(remoteBanner.dismissible && dismissedBannerId == remoteBanner.id)
+                if (showRemoteBanner) {
+                    item(span = { GridItemSpan(columns) }, key = "remote_banner") {
+                        RemoteBannerCard(
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            onDismissed = { dismissedBannerId = it }
+                        )
+                    }
+                }
+
                 // Main Content States
                 if (!state.hydrated) {
                     item(span = { GridItemSpan(columns) }, key = "loading") {
@@ -431,8 +457,13 @@ fun KomaTrackScreen(
     if (showUpdateModal) {
         UpdateDialog(
             updateState = state.updateState,
+            enabledLabsCount = remoteConfig.enabledLabs.size,
             onCheckNow = { viewModel.checkForAppUpdates() },
             onOpenUrl = openExternalUrl,
+            onOpenLabs = {
+                showUpdateModal = false
+                showLabsScreen = true
+            },
             onDismiss = { showUpdateModal = false }
         )
     }
